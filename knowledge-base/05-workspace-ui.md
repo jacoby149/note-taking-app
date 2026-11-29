@@ -22,6 +22,10 @@ matching notes by team name and puts personal notes last. The default is
 **Recently updated**; notes from the same team stay newest-first when sorted
 by team.
 
+Selecting one available team without a text query fetches that team's notes
+from the API. Multi-team views and text search still use the combined Library
+list and apply the selected teams in the browser.
+
 **View team notes** on a team's page opens the Library with that team selected.
 The Library lives at `/notes` and stores each selected team (one `team_id` per
 team), search (`q`), and team sort (`sort=team`) in the URL so the view survives

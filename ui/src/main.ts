@@ -448,8 +448,11 @@ async function viewNotes(container: HTMLElement): Promise<void> {
     const id = ++request;
     listEl.setAttribute('aria-busy', 'true');
     try {
-      // The API already limits results to notes the current user can access.
-      const rows = await client.listNotes({ q: q || null });
+      // One known team can use the team's scoped read on the server. Keep the
+      // combined list for no selection, multiple teams, or an unavailable team.
+      const [onlyTeam] = selectedTeams;
+      const teamId = !q && selectedTeams.size === 1 && teamRanks.has(onlyTeam) ? onlyTeam : null;
+      const rows = await client.listNotes({ q: q || null, teamId });
       if (id !== request || !listEl.isConnected) return;
       notes = rows;
       drawList();
@@ -474,6 +477,7 @@ async function viewNotes(container: HTMLElement): Promise<void> {
     updateSummary();
     updateUrl();
     drawList();
+    void refreshList();
   };
   teamChoices.forEach((choice) => choice.addEventListener('change', () => {
     if (choice.checked) selectedTeams.add(choice.value);

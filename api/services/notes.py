@@ -19,6 +19,27 @@ _NOTE_WORDS = f"extractAll(lowerUTF8(concat(title, ' ', content)), {_WORD_PATTER
 _QUERY_WORDS = f"extractAll(lowerUTF8(%(search_query)s), {_WORD_PATTERN})"
 _MATCHES_SEARCH = f"hasAllTokens({_NOTE_WORDS}, {_QUERY_WORDS})"
 
+# Keep this aggregate identical to the team_current_notes projection in db/schema.sql.
+# ClickHouse can merge projected state and raw rows from older parts in one query.
+_TEAM_LIBRARY_SQL = """
+    SELECT note_id, team_id,
+        snapshot.1 AS revision, snapshot.2 AS event, snapshot.3 AS title,
+        snapshot.4 AS content, snapshot.5 AS created_by, snapshot.6 AS created_at,
+        snapshot.7 AS occurred_at, snapshot.8 AS actor_id, snapshot.9 AS base_revision,
+        snapshot.10 AS merge_revision
+    FROM (
+        SELECT team_id, note_id,
+            argMax(tuple(revision, event, title, content, created_by, created_at,
+                         occurred_at, actor_id, base_revision, merge_revision),
+                   tuple(revision, event = 'deleted', occurred_at)) AS snapshot
+        FROM notes
+        WHERE team_id = %(team_id)s
+        GROUP BY team_id, note_id
+    )
+    WHERE snapshot.2 != %(deleted_event)s
+    ORDER BY occurred_at DESC, note_id
+"""
+
 
 def _as_utc(value: datetime) -> datetime:
     """Make the stored time explicitly UTC so it doesn't shift when saved again."""
@@ -176,11 +197,14 @@ def list_notes(
     search_query: str | None = None,
 ) -> list[NoteRevision]:
     """List current notes the user can see, optionally filtered by team or text."""
+    search_query = (search_query or "").strip()
     parameters = {"deleted_event": NOTE_DELETED}
     if team_id is not None:
         _require_active_team_membership(db, user_id=user.id, team_id=team_id)
-        access_filter = "team_id = %(team_id)s"
         parameters["team_id"] = team_id
+        if not search_query:
+            return [_revision_from_row(row) for row in query_rows(db, _TEAM_LIBRARY_SQL, parameters)]
+        access_filter = "team_id = %(team_id)s"
     else:
         access_filter = """
             (
@@ -194,7 +218,6 @@ def list_notes(
         """
         parameters.update(user_id=user.id, joined_event=MEMBER_JOINED)
 
-    search_query = (search_query or "").strip()
     candidate_filter = access_filter
     current_revision_filter = "event != %(deleted_event)s"
     if search_query:

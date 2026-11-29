@@ -166,9 +166,10 @@ registration. See [authentication in the architecture notes](./knowledge-base/02
 
 Every create, edit, merge, or delete adds a full snapshot to a plain
 `MergeTree` table sorted by `(note_id, revision)`. Looking up one note by ID
-lets ClickHouse skip unrelated groups of rows. Listing notes keeps the newest
-row for each ID (`LIMIT 1 BY note_id`) and **then** removes deletion rows. That
-order is what keeps an older version from reappearing after a delete. History
+lets ClickHouse skip unrelated groups of rows. A single-team browse can use a
+team-first projection to find the latest revision for each note. Other lists
+derive the latest row from the log. Both paths remove deletion rows **after**
+choosing the latest revision so an older version cannot reappear. History
 reads the same log without dropping old rows. Membership uses a different
 engine, `ReplacingMergeTree`: it only needs the latest join or leave per
 user and team, which `FINAL` resolves without waiting for background merges.
@@ -208,9 +209,16 @@ volumes; both are needed to restore notes with their images.
   before the text index, a single note lookup selected **1 of 123 granules**
   (groups of rows), while listing one team selected **123 of 123**. That's a
   pruning measurement, not a latency or throughput claim.
-- **Browse and search still pay for history.** Team and owner aren't in the
-  sort key. Search narrows the candidate set when terms are selective, but
-  common terms or matches in old revisions can still mean a lot of work.
+- **Single-team browsing can skip unrelated teams.** ClickHouse uses a
+  projection grouped by team and note to avoid revisiting old revisions in the
+  same data part. On a 500,000-revision fixture, the same team query went from
+  **62 of 62 granules to 1 of 62**. A granule is a group of rows ClickHouse
+  reads together. The team-first index let it skip **61 groups** that couldn't
+  contain the requested team. The query returned the same 500 notes while
+  reading **8,192 rows instead of 500,000**—about **98% fewer rows**. That's
+  less data to process, not a claim about response time. Existing data stays
+  readable before the optional backfill. Combined browsing and text search
+  still use the log, and lists are not paged.
 - **API replicas don't solve database work or write races.** Stateless requests
   can go to any replica. The current `max(revision) + 1` read and subsequent
   insert do not serialize concurrent saves. Before claiming higher capacity,
