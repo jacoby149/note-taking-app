@@ -23,6 +23,10 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   and proxying `/api/` to FastAPI (same-origin, no CORS).
 
 ### Changed
+- **API moved into an `api/` subfolder**, symmetric with `ui/` (code, tests,
+  `db/`, requirements, Dockerfile, `.env.example` all live under `api/` now).
+  Compose build context updated; run commands are `cd api && uvicorn main:app`
+  and `cd ui && bun run dev`.
 - `notes` table is now a **plain `MergeTree` durable log** instead of
   `ReplacingMergeTree` (whose background merges physically drop superseded
   revisions — which would have eaten the audit trail; verified empirically).

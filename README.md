@@ -54,13 +54,13 @@ always available. Runs anywhere with **Docker Compose**.
 Requires Docker with the Compose plugin.
 
 ```bash
-cp .env.example .env        # optional — safe local defaults are built in
+cp api/.env.example api/.env   # optional — safe local defaults are built in
 docker compose up --build
 ```
 
 That starts **ClickHouse** (`clickhouse`), the **API** (`api`), and the **Web UI**
 (`ui`). The API waits for the database to be healthy, then creates its schema
-idempotently (`db/schema.sql`).
+idempotently (`api/db/schema.sql`).
 
 - **Web UI (the demo):** http://localhost:3000 — sign in (or create an account),
   then hit **▶ Run the demo**. nginx proxies `/api` to FastAPI, so the UI is
@@ -118,7 +118,8 @@ curl -s "$B/notes/$NID/history" -H "Authorization: Bearer $TOK_B"
 You need a local ClickHouse server (any version ≥ 24) and [uv](https://docs.astral.sh/uv/) + [Bun](https://bun.sh).
 
 ```bash
-# API
+# API (in api/)
+cd api
 uv venv && source .venv/bin/activate
 uv pip install -r requirements-dev.txt
 # Defaults target http://localhost:8123 with user `notes`/`notes`;
@@ -126,19 +127,18 @@ uv pip install -r requirements-dev.txt
 uvicorn main:app --reload
 
 # UI (in ui/)
-cd ui && bun install && bun run dev   # http://localhost:3000, proxies /api → :8000
+cd ../ui && bun install && bun run dev   # http://localhost:3000, proxies /api → :8000
 ```
 
 ## Running the tests
 
-The suite runs against a **real ClickHouse** using its own `notes_test`
-database (a fresh schema is rebuilt before every test), so start the database
-first:
+The suite (in `api/tests/`) runs against a **real ClickHouse** using its own
+`notes_test` database (a fresh schema is rebuilt before every test), so start
+the database first:
 
 ```bash
 docker compose up -d clickhouse
-uv venv && source .venv/bin/activate
-uv pip install -r requirements-dev.txt
+cd api && source .venv/bin/activate     # or: uv venv && uv pip install -r requirements-dev.txt
 pytest
 ```
 
@@ -150,45 +150,46 @@ pytest
 
 ## Project structure
 
-The app is organized **routes → services → models**, with `main.py` at the top
-level:
+The backend lives in `api/` (organized **routes → services → models**, with
+`main.py` at its top level) and the demo frontend in `ui/`:
 
 ```
-├── main.py                # app entry point: lifespan, /healthz, error mapping
-├── config.py              # environment-driven settings
-├── database.py            # ClickHouse client + query/insert helpers + init_db
-├── errors.py              # domain errors (raised by services, mapped to HTTP)
-├── db/
-│   └── schema.sql         # the append-only schema (executed idempotently)
-├── models/                # domain models (dataclasses) — one file per entity
-│   ├── user.py
-│   ├── team.py
-│   ├── team_member.py
-│   └── note.py            # NoteRevision — one row of the note revision log
-├── schemas/               # Pydantic request/response schemas — per domain
-│   ├── auth.py
-│   ├── teams.py
-│   └── notes.py
-├── services/              # business logic (HTTP-free)
-│   ├── auth.py            # JWT + bcrypt, register/login, current-user dep
-│   ├── teams.py           # teams + membership/ownership rules (event log)
-│   └── notes.py           # the revision log + the sharing/access rule
-├── routes/                # thin API routers (parse → call service → return)
-│   ├── auth.py            # /auth/register, /auth/login, /auth/me
-│   ├── teams.py           # /teams ...
-│   └── notes.py           # /notes ... incl. /notes/{id}/history
-├── tests/                 # pytest suite (real ClickHouse, notes_test db)
+├── api/                   # the FastAPI backend
+│   ├── main.py            #   app entry point: lifespan, /healthz, error mapping
+│   ├── config.py          #   environment-driven settings
+│   ├── database.py        #   ClickHouse client + query/insert helpers + init_db
+│   ├── errors.py          #   domain errors (raised by services, mapped to HTTP)
+│   ├── db/
+│   │   └── schema.sql     #   the append-only schema (executed idempotently)
+│   ├── models/            #   domain models (dataclasses) — one file per entity
+│   │   ├── user.py
+│   │   ├── team.py
+│   │   ├── team_member.py
+│   │   └── note.py        #   NoteRevision — one row of the note revision log
+│   ├── schemas/           #   Pydantic request/response schemas — per domain
+│   │   ├── auth.py
+│   │   ├── teams.py
+│   │   └── notes.py
+│   ├── services/          #   business logic (HTTP-free)
+│   │   ├── auth.py        #   JWT + bcrypt, register/login, current-user dep
+│   │   ├── teams.py       #   teams + membership/ownership rules (event log)
+│   │   └── notes.py       #   the revision log + the sharing/access rule
+│   ├── routes/            #   thin API routers (parse → call service → return)
+│   │   ├── auth.py        #   /auth/register, /auth/login, /auth/me
+│   │   ├── teams.py       #   /teams ...
+│   │   └── notes.py       #   /notes ... incl. /notes/{id}/history
+│   ├── tests/             #   pytest suite (real ClickHouse, notes_test db)
+│   ├── Dockerfile         #   API image (uv-managed virtualenv)
+│   ├── requirements.txt
+│   ├── requirements-dev.txt
+│   └── .env.example
 ├── ui/                    # TypeScript demo UI (Vite + Bun, nginx in Docker)
 │   ├── src/               #   main.ts (views), api.ts (typed client), demo.ts, styles.css
 │   ├── Dockerfile         #   bun build → nginx serve + /api proxy
 │   └── nginx.conf
 ├── knowledge-base/        # the "what we're building" docs (start here)
 ├── CHANGELOG.md           # what changed, and when (orientation signal)
-├── Dockerfile             # API image (uv-managed virtualenv)
-├── docker-compose.yml     # clickhouse + api + ui
-├── requirements.txt
-├── requirements-dev.txt
-└── .env.example
+└── docker-compose.yml     # clickhouse + api + ui
 ```
 
 ## API at a glance
@@ -273,7 +274,7 @@ address that.
 
 Honest reflection — what we'd do differently or add given more time:
 
-- **Schema versioning for ClickHouse.** The app executes `db/schema.sql`
+- **Schema versioning for ClickHouse.** The app executes `api/db/schema.sql`
   idempotently at startup, which is fine for greenfield but doesn't manage schema
   *evolution*. A real project needs a versioned DDL strategy (numbered migration
   files + a schema_version tracker table), since `ALTER` on `ReplacingMergeTree`

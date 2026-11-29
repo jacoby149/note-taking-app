@@ -109,9 +109,10 @@ log?
   scale. Mitigations (materialized view for hot state, TTL retention) are in
   README → What we'd change.
 - ⚠️ **Tests now need a real ClickHouse** (there's no in-memory column store):
-  `docker compose up -d clickhouse && pytest`, against an isolated `notes_test`
+  `docker compose up -d clickhouse`, then `pytest` from `api/`, against an
+  isolated `notes_test`
   database.
-- ⚠️ Schema evolution isn't managed by a tool — `db/schema.sql` is applied
+- ⚠️ Schema evolution isn't managed by a tool — `api/db/schema.sql` is applied
   idempotently at startup; a versioned DDL strategy is the next step.
 
 ---
@@ -129,17 +130,17 @@ and stay easy to navigate.
 - **A. Routes call the ORM directly** — handlers contain queries and permission
   checks inline (fewer files, logic close to the endpoint).
 - **B. routes/ → services/ → models/** — a dedicated business-logic layer, with
-  folders per concern and `main.py` at the top level.
+  folders per concern and `main.py` at the top level of the app package.
 
 ### Decision
-**B.**
+**B.** (Everything below sits in the `api/` subfolder, symmetric with `ui/`.)
 - `routes/` — thin HTTP handlers: parse input, call a service, serialize out.
 - `services/` — all business logic (queries, the sharing rule, ownership
   checks). Services are **HTTP-free**: they raise domain errors
   (`errors.py`), which `main.py` maps to status codes.
 - `models/` — one file per table. `schemas/` — one file per resource (the API
   contract). `main.py`, `config.py`, `database.py`, `errors.py` sit at the top
-  level.
+  of `api/`.
 
 ### Rationale
 - Business rules (especially the sharing/permission model from ADR-1) are
@@ -147,7 +148,7 @@ and stay easy to navigate.
 - Routes stay trivially readable: each handler is "parse → call → return".
 - Folders-per-domain scale cleanly: adding a new entity means a new file in each
   of `models/`, `schemas/`, `services/`, `routes/` — no giant files to grow.
-- Keeping `main.py` at the top level makes the entry point obvious.
+- Keeping `main.py` at the top of `api/` makes the entry point obvious.
 
 ### Consequences
 - ✅ Clear ownership per layer; services unit-testable; fast to navigate.

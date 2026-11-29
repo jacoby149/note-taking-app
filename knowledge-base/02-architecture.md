@@ -33,23 +33,23 @@
 
 ## Layering
 
-The app is organized as **routes → services → models**, with `main.py` at the
-top level. Each layer has one job:
+The backend lives in `api/` and is organized as **routes → services → models**,
+with `main.py` at its top level. Each layer has one job:
 
-1. **Routes** (`routes/`) — the HTTP layer. Parse path/query/body params, call a
-   service, serialize the result into a schema. Handlers are thin and contain no
-   business rules.
-2. **Services** (`services/`) — the business logic: queries, ownership and
+1. **Routes** (`api/routes/`) — the HTTP layer. Parse path/query/body params,
+   call a service, serialize the result into a schema. Handlers are thin and
+   contain no business rules.
+2. **Services** (`api/services/`) — the business logic: queries, ownership and
    permission checks, the sharing rule. Services are **HTTP-free** — they raise
-   domain errors (`errors.py`) instead of HTTP exceptions, and `main.py` maps
-   those to status codes via an exception handler.
-3. **Schemas** (`schemas/`) — Pydantic v2 models that define the public contract
-   (validation + serialization). These are the API's *types*.
-4. **Models** (`models/`) — domain dataclasses, **one file per entity**
+   domain errors (`api/errors.py`) instead of HTTP exceptions, and
+   `api/main.py` maps those to status codes via an exception handler.
+3. **Schemas** (`api/schemas/`) — Pydantic v2 models that define the public
+   contract (validation + serialization). These are the API's *types*.
+4. **Models** (`api/models/`) — domain dataclasses, **one file per entity**
    (`user`, `team`, `team_member`, `note`). In an append-only column store the
    "model" of a note is a *revision* (one log row), not a mutable row. The
-   ClickHouse client + query/insert helpers live in `database.py`, and the DDL in
-   `db/schema.sql`.
+   ClickHouse client + query/insert helpers live in `api/database.py`, and the
+   DDL in `api/db/schema.sql`.
 
 ```
 routes/notes.py ──▶ services/notes.py ──▶ models/note.py
@@ -66,7 +66,7 @@ This trade-off is documented in [04-decisions.md](./04-decisions.md) (ADR-3).
 ClickHouse is **append-only**, so the schema is an **event/revision model**: the
 app only ever INSERTs rows, and "current state" is derived at query time — with
 `ReplacingMergeTree` + `FINAL` for membership, and `LIMIT 1 BY` over the durable
-revision log for notes (full DDL in [`db/schema.sql`](../db/schema.sql)).
+revision log for notes (full DDL in [`api/db/schema.sql`](../api/db/schema.sql)).
 
 ### The tables
 
@@ -156,7 +156,7 @@ login is stored server-side, so there is no session store to scale.
 - **Append-only by design:** no row updates/deletes means no update contention,
   no lost updates, and a durable, replayable log of every change. (See
   [ADR-2](./04-decisions.md).)
-- **Schema:** `db/schema.sql` is executed idempotently at startup. Schema
+- **Schema:** `api/db/schema.sql` is executed idempotently at startup. Schema
   *evolution* needs a versioned DDL strategy — see
   [What we'd change](../README.md).
 - **Config:** all runtime knobs come from environment variables (12-factor).
