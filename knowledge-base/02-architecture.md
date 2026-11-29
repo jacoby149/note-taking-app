@@ -85,6 +85,13 @@ revision log for notes (full DDL in [`api/db/schema.sql`](../api/db/schema.sql))
   `seq` (monotonic per pair), `occurred_at`. The latest event per pair (max `seq`)
   is the current membership. "Is X a member of team T?" =
   `SELECT event FROM team_members FINAL WHERE team_id=T AND user_id=X`.
+- **`team_member_roles`** (`ReplacingMergeTree(version)`,
+  `ORDER BY (team_id, user_id, membership_seq)`) — owner-assigned roles apply
+  only to the current join. An existing or newly rejoined member defaults to
+  `member`; the owner role comes from `teams.owner_id`.
+- **`deleted_teams`** (`MergeTree`, `ORDER BY team_id`) — append-only team
+  tombstones. Team and note access paths exclude tombstoned teams. No note
+  revisions are removed by deleting a team.
 - **`notes`** (plain `MergeTree`, `ORDER BY (note_id, revision)`) — the
   **note revision log**: `note_id`, `revision` (1 on create, +1 per change),
   `event` (`created`|`updated`|`deleted`), `title`, `content`, `team_id`
@@ -104,13 +111,14 @@ revision log for notes (full DDL in [`api/db/schema.sql`](../api/db/schema.sql))
 
 A **delete** therefore appends a `deleted` revision: the note disappears from
 live views immediately, but `GET /notes/{id}/history` still returns its entire
-life — that's the "back-pedal through the history" feature.
+life to authorized readers. Deleting a team closes that access for everyone.
 
 ### The sharing model (ADR-1), in this world
 
 - `team_id = ''` → **personal note**. Only the creator can see it.
-- `team_id = X` → **team note**. Visible/editable to the creator *and* every
-  member of team X.
+- `team_id = X` → **team note**. Only current members of active team X can
+  access it, including its history. The creator loses that access on removal
+  just like any other member.
 
 `team_id` (and `created_by`) are **immutable for the life of the note** — each
 revision copies them from the previous one — so the access check never has to

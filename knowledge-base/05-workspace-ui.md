@@ -11,6 +11,10 @@ offers both a live note and a deleted note so you can try the same history
 view in either state. Viewing a snapshot does not restore it; merging and
 restoring are not part of this UI.
 
+On a team's page, owners and admins see the member controls. Only the owner
+sees **Make admin**, **Make member**, and **Delete team**. Deleting a team
+blocks access to its notes and history without permanently erasing revisions.
+
 | Where | What it owns |
 | --- | --- |
 | `ui/src/tokens.css` | Dark surfaces, type, spacing, and semantic colors |

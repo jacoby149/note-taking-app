@@ -9,6 +9,9 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
 ## [Unreleased] · Nothing Notes branding
 
 ### Added
+- Team owners can delete their team and promote or demote teammates. Admins
+  can add regular members or remove anyone except the owner. Delete team
+  hides the team and revokes note/history access without erasing revisions.
 - A dark workspace with the merged Nothing Notes logo in the header, a
   navigation rail, and a revision inspector beside the note. Select a revision
   to read its snapshot without changing the note. The demo opens either the
@@ -26,6 +29,7 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   the behavior (suite is now 39 tests).
 
 ### Changed
+- Team notes now require current membership, including for the note author.
 - **Rebranded to Nothing Notes** (the product name introduced in the merged
   business case): UI now uses the logo lockup (auth screen, boot screen,
   favicon), the brand palette (cream paper, charcoal ink, indigo merge path),

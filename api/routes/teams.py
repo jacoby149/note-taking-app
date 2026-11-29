@@ -1,4 +1,4 @@
-"""Team routes: create, list, detail, and owner-only membership management.
+"""Team routes: create, list, detail, delete, and membership management.
 
 Handlers are thin: parse input, call the service, serialize the result.
 """
@@ -6,7 +6,7 @@ Handlers are thin: parse input, call the service, serialize the result.
 from fastapi import APIRouter, Response
 
 from database import DbClient
-from schemas import MemberCreate, MemberOut, TeamCreate, TeamDetailOut, TeamOut
+from schemas import MemberCreate, MemberOut, MemberRoleUpdate, TeamCreate, TeamDetailOut, TeamOut
 from services import teams as team_service
 from services.auth import CurrentUser
 
@@ -42,14 +42,28 @@ def get_team(team_id: str, user: CurrentUser, db: DbClient):
     return TeamDetailOut(**payload)
 
 
+@router.delete("/{team_id}", status_code=204)
+def delete_team(team_id: str, user: CurrentUser, db: DbClient):
+    """Delete a team and close access to its notes. Owner only."""
+    team_service.delete_team(db, actor=user, team_id=team_id)
+    return Response(status_code=204)
+
+
 @router.post("/{team_id}/members", response_model=MemberOut, status_code=201)
 def add_member(team_id: str, body: MemberCreate, user: CurrentUser, db: DbClient):
-    """Add a member by email. Owner only."""
+    """Add a regular member by email. Owner or admin."""
     return _member_out(team_service.add_member(db, actor=user, team_id=team_id, email=body.email))
+
+
+@router.patch("/{team_id}/members/{user_id}", status_code=204)
+def update_member_role(team_id: str, user_id: str, body: MemberRoleUpdate, user: CurrentUser, db: DbClient):
+    """Promote or demote a current member. Owner only."""
+    team_service.update_member_role(db, actor=user, team_id=team_id, user_id=user_id, role=body.role)
+    return Response(status_code=204)
 
 
 @router.delete("/{team_id}/members/{user_id}", status_code=204)
 def remove_member(team_id: str, user_id: str, user: CurrentUser, db: DbClient):
-    """Remove a member. Owner only. Cannot remove the owner."""
+    """Remove a non-owner member. Owner or admin."""
     team_service.remove_member(db, actor=user, team_id=team_id, user_id=user_id)
     return Response(status_code=204)

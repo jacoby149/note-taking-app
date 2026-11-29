@@ -28,7 +28,7 @@ shared).
 
 ### Decision
 **B.** A note carries a `team_id`. Empty ⇒ personal (creator only).
-Set ⇒ visible/editable by the creator + all members of that team. In the
+Set ⇒ visible/editable by current members of that active team. In the
 ClickHouse model (ADR-2) `team_id` is immutable and copied into every revision,
 so the rule can never drift between versions of a note.
 
@@ -44,7 +44,8 @@ so the rule can never drift between versions of a note.
 - Option C is over-engineered for 2–10 person teams.
 
 ### Consequences
-- ✅ Very simple access check: `note.created_by == me OR (note.team_id AND I'm a member)`.
+- Personal notes are creator-only; team notes require current membership, even
+  for the creator. Deleting the team closes access without purging stored notes.
 - ✅ Fast list queries — no permission-table joins for the common case.
 - ⚠️ You **cannot** share a note with a single teammate without creating a team.
 - ⚠️ You cannot make a team note read-only for some members. (Both are documented

@@ -41,8 +41,8 @@ backend work.
 
 - **Auth** — register & log in; stateless **JWT** bearer tokens; bcrypt password
   hashing.
-- **Teams** — create teams, add/remove members by email. The creator is the
-  **owner**; member management is owner-only.
+- **Teams** — owners can delete the team and appoint admins. Owners and admins
+  can add members by email and remove anyone except the owner.
 - **Notes** — create, list, read, update, delete. Each note is either:
   - **Personal** (`team_id` omitted) → visible to the creator only, or
   - **Team-shared** (`team_id` set) → visible & editable by every member of that
@@ -227,8 +227,10 @@ The backend lives in `api/` (organized **routes → services → models**, with
 | `POST` | `/api/v1/teams` | ✅ | Create a team (creator = owner) |
 | `GET` | `/api/v1/teams` | ✅ | List your teams |
 | `GET` | `/api/v1/teams/{id}` | ✅ | Team detail + members (members only) |
-| `POST` | `/api/v1/teams/{id}/members` | ✅ | Add member by email (owner only) |
-| `DELETE` | `/api/v1/teams/{id}/members/{uid}` | ✅ | Remove member (owner only) |
+| `DELETE` | `/api/v1/teams/{id}` | ✅ | Hide team and close access to its notes (owner only) |
+| `POST` | `/api/v1/teams/{id}/members` | ✅ | Add member by email (owner or admin) |
+| `PATCH` | `/api/v1/teams/{id}/members/{uid}` | ✅ | Promote or demote a member (owner only) |
+| `DELETE` | `/api/v1/teams/{id}/members/{uid}` | ✅ | Remove a non-owner member (owner or admin) |
 | `POST` | `/api/v1/notes` | ✅ | Create a note (personal or team) |
 | `GET` | `/api/v1/notes` | ✅ | List your notes (`?team_id=`, `?q=`) |
 | `GET` | `/api/v1/notes/{id}` | ✅ | Read a note's current state (404 if deleted) |
@@ -278,7 +280,7 @@ compared:
 - **C.** Full RBAC with granular capabilities — most powerful.
 
 We went with **B**: a note is either *personal* (`team_id` empty, creator only)
-or *team-shared* (visible to the creator + all members of that team). It matches
+or *team-shared* (visible only to current members of that active team). It matches
 the scope ("small teams"), is **safe by default** (a note is private until
 explicitly shared), and replaces an entire permissions table with **one column**
 — which works even in an append-only world, because `team_id` is immutable for

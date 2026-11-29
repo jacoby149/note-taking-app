@@ -2,7 +2,7 @@
 sharing/access rule (ADR-1).
 
 Every create/update/delete appends one row to the `notes` revision log; the
-current state is the latest revision (ReplacingMergeTree + FINAL), and the full
+current state is the latest revision, and the full
 history — including the 'deleted' tombstone — is always queryable.
 """
 
@@ -12,12 +12,7 @@ from models import NoteRevision, new_id, utcnow
 from models.note import NOTE_CREATED, NOTE_DELETED, NOTE_UPDATED
 from models.team_member import MEMBER_JOINED
 from models.user import User
-from services.teams import is_team_member
-
-
-def _team_exists(db: DbClient, team_id: str) -> bool:
-    row = query_one(db, "SELECT count() AS c FROM teams WHERE id = %(id)s", {"id": team_id})
-    return bool(row["c"])
+from services.teams import get_active_team, is_team_member
 
 
 def _to_revision(row: dict) -> NoteRevision:
@@ -35,13 +30,13 @@ def _to_revision(row: dict) -> NoteRevision:
 
 
 def _check_access(db: DbClient, user: User, note: NoteRevision) -> None:
-    """Creator always; team notes also to every member of that team."""
-    if note.created_by == user.id:
-        return
+    """Personal notes belong to their creator; team notes require current membership."""
     if note.team_id is None:
-        raise PermissionDeniedError("You do not have access to this note")
-    if not is_team_member(db, user_id=user.id, team_id=note.team_id):
-        raise PermissionDeniedError("You do not have access to this note")
+        if note.created_by == user.id:
+            return
+    elif is_team_member(db, user_id=user.id, team_id=note.team_id):
+        return
+    raise PermissionDeniedError("You do not have access to this note")
 
 
 def _latest_note(db: DbClient, note_id: str) -> NoteRevision | None:
@@ -105,8 +100,7 @@ def create_note(
     """Append a 'created' revision. Personal unless `team_id` is given
     (creator must be a member of that team)."""
     if team_id is not None:
-        if not _team_exists(db, team_id):
-            raise NotFoundError("Team not found")
+        get_active_team(db, team_id)
         if not is_team_member(db, user_id=creator.id, team_id=team_id):
             raise PermissionDeniedError("You are not a member of that team")
 
@@ -133,16 +127,18 @@ def list_notes(
     # Step 2 (outer): drop tombstoned notes and apply the search — to the
     # current state only, never to superseded revisions.
     if team_id is not None:
+        get_active_team(db, team_id)
         if not is_team_member(db, user_id=user.id, team_id=team_id):
             raise PermissionDeniedError("You are not a member of that team")
         inner = "team_id = %(t)s"
         params: dict = {"t": team_id}
     else:
         inner = (
-            "(created_by = %(u)s"
+            "((created_by = %(u)s AND team_id = '')"
             " OR team_id IN ("
             "     SELECT team_id FROM team_members FINAL"
             "     WHERE user_id = %(u)s AND event = %(joined)s"
+            "       AND team_id NOT IN (SELECT team_id FROM deleted_teams)"
             " ))"
         )
         params = {"u": user.id, "joined": MEMBER_JOINED}

@@ -237,6 +237,13 @@ function renderShell(app: HTMLElement, route: Route): void {
           <a href="#/notes" ${notesActive ? 'aria-current="page"' : ''}>${icon('notes')} Notes</a>
           <a href="#/teams" ${!notesActive ? 'aria-current="page"' : ''}>${icon('teams')} Teams</a>
         </nav>
+        <div class="sidebar-resources">
+          <p class="eyebrow sidebar-label">Resources</p>
+          <nav class="nav-list resource-list" aria-label="Resources">
+            <a href="https://github.com/jacoby149/note-taking-app" target="_blank" rel="noopener">${icon('code')} GitHub repo ${icon('external')}</a>
+            <a href="https://github.com/jacoby149/note-taking-app/blob/dev/knowledge-base/business-case/deck/ui-plan.pdf" target="_blank" rel="noopener">${icon('presentation')} Business presentation ${icon('external')}</a>
+          </nav>
+        </div>
         <div class="sidebar-footer">${icon('branch')}<div><strong>Git for notes</strong><span>Every revision has a home.</span></div></div>
       </aside>
       <main id="view" class="view"></main>
@@ -626,6 +633,7 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
   const client = currentClient();
   const [team, notes] = await Promise.all([client.getTeam(id), client.listNotes({ teamId: id })]);
   const iAmOwner = team.owner_id === me!.id;
+  const canManage = iAmOwner || team.members.some((m) => m.id === me!.id && m.role === 'admin');
 
   container.innerHTML = `
     <div class="back"><a href="#/teams">← All teams</a></div>
@@ -634,6 +642,7 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
         <h1>${esc(team.name)}</h1>
         <p class="muted">${esc(team.description || 'No description')} · ${team.member_count} members</p>
       </div>
+      ${iAmOwner ? '<button type="button" id="delete-team" class="btn btn-danger">Delete team</button>' : ''}
     </div>
     <div class="two-col">
       <section class="panel">
@@ -645,10 +654,15 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
             <li>
               <span class="member-name">${esc(m.full_name)}</span>
               <span class="member-email muted">${esc(m.email)}</span>
-              <span class="badge ${m.role === 'owner' ? 'badge-owner' : 'badge-member'}">${m.role}</span>
+              <span class="badge ${m.role === 'member' ? 'badge-member' : 'badge-owner'}">${m.role}</span>
               ${
                 iAmOwner && m.role !== 'owner'
-                  ? `<button class="btn btn-ghost btn-remove" data-member="${m.id}">Remove</button>`
+                  ? `<button type="button" class="btn btn-ghost btn-role" data-member="${m.id}" data-role="${m.role === 'admin' ? 'member' : 'admin'}">${m.role === 'admin' ? 'Make member' : 'Make admin'}</button>`
+                  : ''
+              }
+              ${
+                canManage && m.role !== 'owner'
+                  ? `<button type="button" class="btn btn-ghost btn-remove" data-member="${m.id}">Remove</button>`
                   : ''
               }
             </li>`,
@@ -656,7 +670,7 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
             .join('')}
         </ul>
         ${
-          iAmOwner
+          canManage
             ? `
         <div class="add-member">
           <input id="member-email" type="email" placeholder="teammate@example.com" />
@@ -685,12 +699,41 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
       </section>
     </div>`;
 
+  const deleteBtn = container.querySelector<HTMLButtonElement>('#delete-team');
+  deleteBtn?.addEventListener('click', async () => {
+    if (!window.confirm(`Delete "${team.name}"? Everyone will lose access to the team and its notes. Stored revisions are not permanently erased.`)) return;
+    deleteBtn.disabled = true;
+    try {
+      await client.deleteTeam(id);
+      toast('Team deleted.', 'ok');
+      navigate('#/teams');
+    } catch (e) {
+      toast(apiErr(e));
+      deleteBtn.disabled = false;
+    }
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('.btn-role').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const role = btn.dataset.role === 'admin' ? 'admin' : 'member';
+      btn.disabled = true;
+      try {
+        await client.updateMemberRole(id, btn.dataset.member!, role);
+        toast(role === 'admin' ? 'Admin appointed.' : 'Admin role removed.', 'ok');
+        void render();
+      } catch (e) {
+        toast(apiErr(e));
+        btn.disabled = false;
+      }
+    });
+  });
+
   container.querySelectorAll<HTMLButtonElement>('.btn-remove').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!window.confirm('Remove this member from the team?')) return;
       try {
         await client.removeMember(id, btn.dataset.member!);
-        toast('Member removed (a "left" event was appended).', 'ok');
+        toast('Member removed.', 'ok');
         void render();
       } catch (e) {
         toast(apiErr(e));

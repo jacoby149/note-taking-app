@@ -9,6 +9,7 @@ from schemas.notes import NoteCreate, NoteOut, NoteRevisionOut, NoteUpdate
 from schemas.teams import (
     MemberCreate,
     MemberOut,
+    MemberRoleUpdate,
     TeamCreate,
     TeamDetailOut,
     TeamOut,
@@ -26,6 +27,7 @@ __all__ = [
     "NoteUpdate",
     "MemberCreate",
     "MemberOut",
+    "MemberRoleUpdate",
     "TeamCreate",
     "TeamDetailOut",
     "TeamOut",

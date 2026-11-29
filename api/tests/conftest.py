@@ -51,7 +51,7 @@ def _ch():
 @pytest.fixture(autouse=True)
 def _fresh_schema(_ch):
     """Drop + recreate the schema so every test starts from a clean state."""
-    for table in ("notes", "team_members", "teams", "users"):
+    for table in ("notes", "deleted_teams", "team_member_roles", "team_members", "teams", "users"):
         _ch.command(f"DROP TABLE IF EXISTS {table}")
     for statement in db_mod.schema_statements():
         _ch.command(statement)
