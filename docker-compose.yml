@@ -35,5 +35,15 @@ services:
     ports:
       - "8000:8000"
 
+  # Demo UI (TypeScript, built with Vite, served by nginx).
+  # nginx proxies /api/ to the FastAPI service, so the browser uses one origin.
+  ui:
+    build: ./ui
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "3000:80"
+
 volumes:
   chdata:

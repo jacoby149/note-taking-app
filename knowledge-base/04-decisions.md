@@ -73,9 +73,13 @@ log?
 ### Decision
 **B.** ClickHouse as the only database, with an append-only schema:
 
-- `notes` — `ReplacingMergeTree(revision) ORDER BY note_id`: one row per
-  revision (`created`/`updated`/`deleted`). Latest revision = current state
-  (`SELECT ... FINAL`); no `FINAL` = full history (the audit trail).
+- `notes` — a **durable revision log** on plain `MergeTree ORDER BY
+  (note_id, revision)`: one row per revision (`created`/`updated`/`deleted`).
+  Latest revision = current state (`ORDER BY revision DESC LIMIT 1`, or
+  `LIMIT 1 BY note_id` for lists); the whole table = history (the audit trail).
+  It is deliberately *not* `ReplacingMergeTree` — whose background merges
+  physically drop superseded revisions, which would destroy the audit trail
+  (we verified this failure mode empirically).
 - `team_members` — `ReplacingMergeTree(seq)`: a `joined`/`left` event log; the
   latest event per (team, user) is the membership.
 - `users` / `teams` — immutable rows (one each; the API never edits them).
@@ -88,8 +92,10 @@ log?
   `FINAL`". No dual writes, no sync between a state row and a log.
 - **Append-only fits the domain**: notes only accumulate; an immutable log is
   exactly right for "what did this note say when?".
-- **ClickHouse is built for this**: columnar, INSERT-optimized, and
-  `ReplacingMergeTree` + `FINAL` is the idiomatic "state over history" pattern.
+- **ClickHouse is built for this**: columnar, INSERT-optimized. Membership
+  state uses the idiomatic `ReplacingMergeTree` + `FINAL` "state over history"
+  pattern; notes use a plain durable log because their history *is* the
+  product.
 - **Safe deletes by construction**: there is no `DELETE FROM` in the codebase, so
   nothing is ever unrecoverable.
 

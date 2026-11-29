@@ -57,6 +57,7 @@ The app is organized as **routes → services → models**:
 | Business logic (rules, queries, permission checks) | `services/` (`auth`, `teams`, `notes`) |
 | API route handlers (thin) | `routes/` (`auth`, `teams`, `notes`) |
 | Tests | `tests/` |
+| Web UI (TypeScript demo, Vite + Bun, nginx in Docker) | `ui/` (`src/main.ts`, `src/api.ts`, `src/demo.ts`) |
 
 ## Running it locally
 

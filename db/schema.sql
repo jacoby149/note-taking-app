@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS team_members (
 ) ENGINE = ReplacingMergeTree(seq)
 ORDER BY (team_id, user_id);
 
+-- Plain MergeTree, NOT ReplacingMergeTree: ReplacingMergeTree's background
+-- merges physically DROP superseded revisions, which would eat the audit
+-- trail. A durable log must keep every row. "Current state" is derived with
+-- `ORDER BY ... LIMIT 1 BY note_id` / `ORDER BY revision DESC LIMIT 1` instead.
 CREATE TABLE IF NOT EXISTS notes (
     note_id String,
     revision Int64,          -- 1 on create, +1 on each update/delete
@@ -48,5 +52,5 @@ CREATE TABLE IF NOT EXISTS notes (
     created_by String,
     created_at DateTime64(3, 'UTC'),   -- immutable: when the note first existed
     occurred_at DateTime64(3, 'UTC')   -- when this revision happened
-) ENGINE = ReplacingMergeTree(revision)
-ORDER BY note_id;
+) ENGINE = MergeTree()
+ORDER BY (note_id, revision);
