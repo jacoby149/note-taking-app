@@ -9,6 +9,10 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
 ## [Unreleased] · Nothing Notes branding
 
 ### Added
+- The Library groups the team filter and sort controls under **Filter & sort**
+  and shows the active team as a chip you can clear.
+  **View team notes** on a team's page opens `/notes` with that team selected.
+  The URL preserves the team, search, and sort when shared or refreshed.
 - Team owners can delete their team and promote or demote teammates. Admins
   can add regular members or remove anyone except the owner. Delete team
   hides the team and revokes note/history access without erasing revisions.
