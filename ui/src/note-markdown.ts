@@ -77,10 +77,13 @@ markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
   const token = tokens[index];
   const alt = renderer.renderInlineAsText(token.children ?? [], options, env);
   const raw = String(token.attrGet('src') ?? '');
+  const title = String(token.attrGet('title') ?? '').trim();
+  const caption = title ? `<span class="note-image-caption">${escape(title)}</span>` : '';
+  const frame = (image: string) => `<span class="note-image-frame">${image}${caption}</span>`;
   const attached = noteAttachment(raw);
-  if (attached) return `<span class="note-attachment" data-note-id="${attached.noteId}" data-image-id="${attached.imageId}" data-alt="${escape(alt)}">Loading attached image…</span>`;
+  if (attached) return frame(`<span class="note-attachment" data-note-id="${attached.noteId}" data-image-id="${attached.imageId}" data-alt="${escape(alt)}">Loading attached image…</span>`);
   const src = noteImageUrl(raw);
-  if (src) return `<span class="note-image" data-src="${escape(src)}" data-alt="${escape(alt)}"><button class="btn btn-ghost btn-sm" type="button">Load image${alt ? `: ${escape(alt)}` : ''}</button></span>`;
+  if (src) return frame(`<span class="note-image" data-src="${escape(src)}" data-alt="${escape(alt)}"><button class="btn btn-ghost btn-sm" type="button">Load image${alt ? `: ${escape(alt)}` : ''}</button></span>`);
   return `<span class="muted">${alt ? `${escape(alt)} · ` : ''}Image unavailable: use an HTTP or HTTPS URL.</span>`;
 };
 
