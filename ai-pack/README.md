@@ -25,7 +25,6 @@ it's going) lives in [`knowledge-base/`](../knowledge-base/).
 - **[`knowledge-theories/`](./knowledge-theories/)** — how to *organize* a
   doc: the Why / How / What layers.
 - **[`writing-styles/`](./writing-styles/)** — how to *structure* a doc.
-- **[`voices/`](./voices/)** — how a doc should *sound* (so it isn't AI).
 - **[`visual-styles/`](./visual-styles/)** — styles for Mermaid charts.
 - **[`editing-styles/`](./editing-styles/)** — how to *edit* (touch-up vs
   rewrite).
@@ -33,5 +32,5 @@ it's going) lives in [`knowledge-base/`](../knowledge-base/).
 ## The Workflow
 
 [AGENTS.md](./AGENTS.md) is the doc-writing workflow: pick a knowledge theory,
-a writing style, a voice, write, then pick an editing style if a pass is
+a writing style, write, then pick an editing style if a pass is
 needed.

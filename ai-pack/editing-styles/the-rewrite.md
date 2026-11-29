@@ -29,7 +29,7 @@ Go to [knowledge-theories](../knowledge-theories/) and choose the framework that
 
 ### 4. Pick a Writing Style
 
-Go to [writing-styles](../writing-styles/) and choose the voice and structure:
+Go to [writing-styles](../writing-styles/) and choose the structure:
 
 - **Use-Case-Driven** — if the doc should start with a human goal and drill down to technical details
 

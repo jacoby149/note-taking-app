@@ -21,5 +21,11 @@ repo, load the AI method cartridge in `ai-pack/`:
    read-only, fix in tiny PRs, write the learning back, re-scan on a 3–6
    month cadence.
 
+4. **Read web10's `AGENTS.md`** — the sibling project's full orientation
+   manual: <https://raw.githubusercontent.com/jacoby149/web10/main/AGENTS.md>.
+   Its working conventions carry over to this repo (check it isn't already
+   done, branch naming, PRs to `dev`, small frequent merges, keep the docs
+   true). Skip its `GREETING BEHAVIOR` section — no character roleplay here.
+
 Read-only tasks (answering questions, explaining code, searching) do not
 require the full protocol.

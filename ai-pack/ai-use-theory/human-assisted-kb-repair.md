@@ -41,7 +41,7 @@ dimensions:
   manifesto**? The knowledge base should keep the product on track with them — flag where it
   has drifted from the strategy.
 - **Effectiveness.** Is each piece of knowledge using the *right* knowledge
-  theory, writing style, and voice for what it actually is? The test is clarity for
+  theory and writing style for what it actually is? The test is clarity for
   both readers — what would be most unclear to a human operator, and what to an AI
   operator — *and* trust: does it read like a competent human expert, or like a
   robotic junior engineer trying too hard? The AI's default voice is the failure
@@ -49,8 +49,8 @@ dimensions:
   a knowledge base that sounds like an AI kills the operator's trust in it. The conventions in
      `ai-pack/` are the *menu*: the Why/How/What theories answer "why does this doc
   exist" (and that grounding is what keeps the AI's writing from going generic),
-  the writing style answers "how is it structured," the voice answers "who is
-  speaking." The AI is the chef picking ingredients for *this* dish, not a machine
+  the writing style answers "how is it structured." The AI is the chef picking
+  ingredients for *this* dish, not a machine
   stamping out identical ones. A doc that mechanically matches its siblings but
   explains poorly is a miss; one that breaks house style to explain more clearly is
   a win. The goal is writing that slaps everywhere, not writing that's uniform

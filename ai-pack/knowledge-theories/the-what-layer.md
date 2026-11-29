@@ -27,7 +27,7 @@ Every top-level directory gets one line. What it is. What it does.
 | `marketing/web10-social/` | Social app — posts, feed, DMs, profile, composer (Vite + React) |
 | `sdk/` | Client SDK — typed API client for building apps on the platform |
 | `e2e/` | E2E tests — Playwright harness against the full stack |
-| `ai-pack/` | This — the AI method: knowledge theories, writing styles, voices, editing styles, the AI Use Theory (the portable cartridge) |
+| `ai-pack/` | This — the AI method: knowledge theories, writing styles, editing styles, the AI Use Theory (the portable cartridge) |
 | `knowledge-base/` | The web10 brain — implementation map, strategy, changelogs, security audit |
 | `ubuntu-deployment/` | Deployment — compose files, runbooks, ops procedures |
 
