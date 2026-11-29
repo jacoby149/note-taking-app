@@ -18,6 +18,8 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   live or deleted note's history.
 
 ### Fixed
+- Note edits no longer shift creation timestamps when the API host is outside
+  UTC. The history view reads the original creation date from the first revision.
 - The UI healthcheck now checks for a successful HTTP response instead of the
   retired product name.
 - **Concurrent requests returning 500.** The app shared one
@@ -29,6 +31,10 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   the behavior (suite is now 39 tests).
 
 ### Changed
+- Individual notes now show one title and the original author's byline, with
+  quieter actions and on-demand history. New revisions credit the teammate
+  who made them. Edits can start from any saved version of a live note, and
+  history shows the starting revision without changing earlier snapshots.
 - **Notes search** uses ClickHouse's inverted text index to match all query
   words across the current title and body, ignoring case. Results still respect
   team membership and exclude deleted notes. Compose now uses ClickHouse 26.3 LTS.

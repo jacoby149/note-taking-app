@@ -234,3 +234,70 @@ def test_delete_note(client):
     note = client.post("/api/v1/notes", json={"title": "D", "content": "c"}, headers=a).json()
     assert client.delete(f"/api/v1/notes/{note['id']}", headers=a).status_code == 204
     assert client.get(f"/api/v1/notes/{note['id']}", headers=a).status_code == 404
+
+
+def test_team_revision_history_records_editor_and_selected_base(client):
+    author = _register(client, "a@b.com", "Alice Author")
+    editor = _register(client, "b@b.com", "Ben Editor")
+    outsider = _register(client, "c@b.com", "Outside Reader")
+    team_id = _make_team(client, author)["id"]
+    members_url = f"/api/v1/teams/{team_id}/members"
+    added = client.post(members_url, json={"email": "b@b.com"}, headers=author)
+    assert added.status_code == 201
+    editor_id = added.json()["id"]
+    created = client.post(
+        "/api/v1/notes", json={"title": "First title", "content": "First body", "team_id": team_id}, headers=author,
+    )
+    assert created.status_code == 201
+    url = f"/api/v1/notes/{created.json()['id']}"
+    history_url = f"{url}/history"
+    original = client.get(url, headers=author)
+    assert original.status_code == 200
+
+    assert client.put(url, json={"title": "Second title"}, headers=author).status_code == 200
+    assert client.put(url, json={"title": "Third title"}, headers=editor).status_code == 200
+    assert client.put(url, json={"title": "Fourth title"}, headers=author).status_code == 200
+    assert client.put(url, json={"base_revision": 99, "content": "Invalid"}, headers=editor).status_code == 400
+    latest = client.put(url, json={"base_revision": 2, "content": "Fifth body"}, headers=editor)
+    assert latest.status_code == 200, latest.text
+    assert latest.json()["title"] == "Second title"
+    assert latest.json()["content"] == "Fifth body"
+    assert latest.json()["created_at"] == original.json()["created_at"]
+
+    assert client.delete(url, headers=editor).status_code == 204
+    assert client.put(url, json={"base_revision": 2}, headers=author).status_code == 404
+    assert client.delete(f"{members_url}/{editor_id}", headers=author).status_code == 204
+    assert client.get(history_url, headers=editor).status_code == 403
+    assert client.get(history_url, headers=outsider).status_code == 403
+    history = client.get(history_url, headers=author)
+    assert history.status_code == 200, history.text
+    rows = history.json()
+    assert [r["revision"] for r in rows] == [1, 2, 3, 4, 5, 6]
+    assert [r["base_revision"] for r in rows] == [None, 1, 2, 3, 2, None]
+    assert [r["title"] for r in rows[2:4]] == ["Third title", "Fourth title"]
+    assert all(r["created_by_name"] == "Alice Author" for r in rows)
+    assert [r["actor_name"] for r in rows] == [
+        "Alice Author", "Alice Author", "Ben Editor", "Alice Author", "Ben Editor", "Ben Editor",
+    ]
+    assert rows[4]["actor_id"] == rows[5]["actor_id"] == editor_id
+    assert rows[5]["event"] == "deleted"
+
+
+def test_legacy_history_does_not_guess_update_actor_or_base(client, _ch):
+    author = _register(client, "a@b.com", "Alice Author")
+    note = client.post("/api/v1/notes", json={"title": "First"}, headers=author).json()
+    _ch.command("ALTER TABLE notes DROP COLUMN actor_id, DROP COLUMN base_revision")
+    _ch.command(
+        "INSERT INTO notes SELECT note_id, 2, 'updated', 'Legacy edit', content, "
+        "team_id, created_by, created_at, occurred_at FROM notes"
+    )
+    for statement in schema_statements():
+        _ch.command(statement)
+
+    history = client.get(f"/api/v1/notes/{note['id']}/history", headers=author)
+    assert history.status_code == 200, history.text
+    created, updated = history.json()
+    assert created["actor_name"] == "Alice Author"
+    assert created["actor_id"] == note["created_by"]
+    assert updated["created_by_name"] == "Alice Author"
+    assert updated["actor_name"] is updated["actor_id"] is updated["base_revision"] is None

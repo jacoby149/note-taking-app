@@ -4,7 +4,6 @@ import './styles.css';
 import {
   ApiClient,
   ApiError,
-  Note,
   NoteRevision,
   Team,
   User,
@@ -390,54 +389,47 @@ async function viewNotes(container: HTMLElement): Promise<void> {
 // Note detail + revision history (the star of the show)
 // ---------------------------------------------------------------------------
 
-async function viewNoteDetail(container: HTMLElement, id: string): Promise<void> {
+async function viewNoteDetail(container: HTMLElement, id: string, reopenHistory?: boolean): Promise<void> {
   const client = currentClient();
   const [history, teams] = await Promise.all([client.noteHistory(id), client.listTeams()]);
   const latest = history[history.length - 1];
   if (!latest) throw new Error('No revisions found for this note.');
   const deleted = latest.event === 'deleted';
-  // Keep the reading pane and timeline on the same snapshot, even during edits.
-  const note: Note = { ...latest, updated_at: latest.occurred_at };
-  const team = note.team_id ? teams.find((t) => t.id === note.team_id) : undefined;
+  const team = teams.find((t) => t.id === latest.team_id);
+  const author = latest.created_by_name?.trim() || 'Unknown author';
 
   container.innerHTML = `
-    <div class="back"><a href="#/notes">← All notes</a></div>
-    <div class="page-head">
-      <div>
-        <h1>${esc(note.title)}</h1>
-        <p class="muted">
-          ${deleted ? '<span class="ev-chip ev-deleted">Deleted</span>' : ''}
-          ${team ? `Shared with <b>${esc(team.name)}</b>` : note.team_id ? 'Team note' : '<b>Personal note</b>'}
-          · Created ${fmt(note.created_at)}
-        </p>
+    <div class="note-detail">
+      <div class="note-toolbar">
+        <a class="note-back" href="#/notes">← All notes</a>
+        <div class="note-actions">
+          ${deleted ? '' : `<button id="edit-note" class="btn note-action" type="button">${icon('edit')} Edit</button>`}
+          <button id="toggle-history" class="btn note-action" type="button" aria-controls="note-history" aria-expanded="false">${icon('history')} History</button>
+          ${deleted ? '' : `<details class="note-more" id="note-more">
+            <summary class="btn note-action" aria-label="More note actions">${icon('more')}</summary>
+            <div class="note-more-panel"><button id="delete-note" class="btn btn-danger" type="button">Delete note</button></div>
+          </details>`}
+        </div>
       </div>
-      ${
-        deleted
-          ? ''
-          : `<div class="row-gap">
-              <button id="edit-note" class="btn btn-primary">${icon('edit')} Edit note</button>
-              <button id="delete-note" class="btn btn-danger">Delete</button>
-            </div>`
-      }
-    </div>
-
-    <div class="note-layout">
-      <div>
-        ${deleted ? '<div class="panel banner-deleted"><strong>This note is no longer in the live list.</strong><p>Its previous versions are still available in revision history.</p></div>' : ''}
-        <section class="panel reader" aria-label="Note snapshot">
+      <div class="note-layout">
+        <article class="reader" aria-labelledby="snapshot-title">
+          <header class="note-header">
+            <p class="eyebrow">${team ? `Shared with ${esc(team.name)}` : latest.team_id ? 'Team note' : 'Personal note'}</p>
+            <h1 id="snapshot-title" tabindex="-1"></h1>
+            <p class="note-byline">By <strong>${esc(author)}</strong> <span aria-hidden="true">·</span> <time datetime="${parseDate(latest.created_at).toISOString()}">${fmt(latest.created_at)}</time></p>
+          </header>
           <div class="reader-meta">
-            <span class="eyebrow" id="snapshot-label" aria-live="polite"></span>
-            <button id="latest-revision" class="btn btn-ghost btn-sm" hidden>Back to latest</button>
+            <span id="snapshot-label" aria-live="polite"></span>
+            <button id="latest-revision" class="btn note-action" type="button" hidden>Back to latest</button>
           </div>
-          <h2 id="snapshot-title"></h2>
+          ${deleted ? '<p class="note-deleted">This note was deleted. You can still read its saved versions.</p>' : ''}
           <div class="note-body" id="snapshot-body"></div>
-        </section>
+        </article>
+        <aside class="panel history-panel" id="note-history" aria-labelledby="history-heading" hidden>
+          <div class="history-heading"><h2 id="history-heading" tabindex="-1">Revision history</h2><span class="badge">${history.length}</span></div>
+          <ol class="timeline" id="timeline"></ol>
+        </aside>
       </div>
-      <aside class="panel history-panel" aria-labelledby="history-heading">
-        <div class="history-heading"><h2 id="history-heading">${icon('history')} Revision history</h2><span class="badge">${history.length}</span></div>
-        <p class="muted">Select a revision to read its snapshot.</p>
-        <ol class="timeline" id="timeline"></ol>
-      </aside>
     </div>`;
 
   const timeline = container.querySelector<HTMLElement>('#timeline')!;
@@ -445,36 +437,68 @@ async function viewNoteDetail(container: HTMLElement, id: string): Promise<void>
   timeline.innerHTML = revisions.map((rev, index) => timelineItem(rev, index === 0)).join('');
   const revisionButtons = [...timeline.querySelectorAll<HTMLButtonElement>('button')];
   const latestButton = container.querySelector<HTMLButtonElement>('#latest-revision')!;
+  const snapshotTitle = container.querySelector<HTMLElement>('#snapshot-title')!;
+  const historyPanel = container.querySelector<HTMLElement>('#note-history')!;
+  const historyToggle = container.querySelector<HTMLButtonElement>('#toggle-history')!;
+  const editBtn = container.querySelector<HTMLButtonElement>('#edit-note');
+  const more = container.querySelector<HTMLDetailsElement>('#note-more');
+  const stacked = window.matchMedia('(max-width: 1080px)');
+  let selected = 0;
+  function setHistoryOpen(open: boolean): void {
+    historyPanel.hidden = !open;
+    historyToggle.setAttribute('aria-expanded', String(open));
+  }
+
   function selectRevision(index: number): void {
+    selected = index;
     const rev = revisions[index];
     revisionButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
-    container.querySelector('#snapshot-label')!.textContent = `${index ? 'Historical snapshot' : deleted ? 'Last saved snapshot' : 'Latest version'} · R${rev.revision}`;
-    container.querySelector('#snapshot-title')!.textContent = rev.title;
+    container.querySelector('#snapshot-label')!.textContent = [
+      `Revision ${rev.revision}${index ? '' : ' (latest)'}`,
+      revisionCredit(rev),
+      revisionBase(rev),
+    ].filter(Boolean).join(' · ');
+    snapshotTitle.textContent = rev.title;
     container.querySelector('#snapshot-body')!.textContent = rev.content || 'This note has no content.';
     latestButton.hidden = index === 0;
+    if (editBtn) editBtn.innerHTML = `${icon('edit')} ${index ? 'Edit this revision' : 'Edit'}`;
+    if (more) {
+      more.open = false;
+      more.hidden = index !== 0;
+    }
   }
+  historyToggle.addEventListener('click', () => {
+    const opening = historyPanel.hidden;
+    setHistoryOpen(opening);
+    if (opening && stacked.matches) historyPanel.querySelector<HTMLElement>('h2')!.focus();
+  });
   revisionButtons.forEach((button, index) => button.addEventListener('click', () => {
     selectRevision(index);
-    if (window.matchMedia('(max-width: 980px)').matches) {
-      container.querySelector('.reader')?.scrollIntoView({ block: 'start' });
-    }
+    if (stacked.matches) snapshotTitle.focus();
   }));
   latestButton.addEventListener('click', () => {
     selectRevision(0);
-    revisionButtons[0].focus();
+    snapshotTitle.focus();
   });
   selectRevision(0);
+  if (reopenHistory !== undefined) {
+    setHistoryOpen(reopenHistory);
+    snapshotTitle.focus();
+  }
 
-  const editBtn = container.querySelector('#edit-note');
-  editBtn?.addEventListener('click', () =>
-    openNoteEditor(note, teams, () => void render()),
-  );
+  editBtn?.addEventListener('click', () => {
+    const wasHistoryOpen = !historyPanel.hidden;
+    const refresh = () => void viewNoteDetail(container, id, wasHistoryOpen).catch((e) => toast(apiErr(e)));
+    openNoteEditor(revisions[selected], teams, refresh, selected !== 0);
+  });
   const deleteBtn = container.querySelector('#delete-note');
   deleteBtn?.addEventListener('click', async () => {
-    if (!window.confirm(`Delete "${note.title}"?\n\nIt disappears from live views, but its full history stays available (that's the append-only store doing its job).`)) return;
+    more!.querySelector('summary')!.focus();
+    more!.open = false;
+    if (!window.confirm(`Delete "${latest.title}"? You can still read its revision history.`)) return;
     try {
-      await client.deleteNote(note.id);
-      toast('Note deleted — a "deleted" revision was appended to its history.', 'ok');
+      await client.deleteNote(latest.id);
+      toast('Note deleted. Its history is still available.', 'ok');
       await render();
     } catch (e) {
       toast(apiErr(e));
@@ -482,9 +506,20 @@ async function viewNoteDetail(container: HTMLElement, id: string): Promise<void>
   });
 }
 
+function revisionCredit(rev: NoteRevision): string {
+  const name = rev.actor_name?.trim();
+  const action = { created: 'Created', updated: 'Edited', deleted: 'Deleted' }[rev.event];
+  return name ? `${action} by ${name}` : rev.actor_id ? `${action} by an unknown user` : `${action} · author not recorded`;
+}
+
+function revisionBase(rev: NoteRevision): string {
+  if (rev.event !== 'updated') return '';
+  return rev.base_revision == null ? 'Starting revision not recorded' : `Based on revision ${rev.base_revision}`;
+}
+
 function timelineItem(rev: NoteRevision, latest: boolean): string {
   const eventClass = { created: 'ev-created', updated: 'ev-updated', deleted: 'ev-deleted' }[rev.event];
-  const eventLabel = { created: 'Created', updated: 'Updated', deleted: 'Deleted' }[rev.event];
+  const base = revisionBase(rev);
   return `
     <li class="tl-item ${rev.event === 'deleted' ? 'tl-deleted' : ''}">
       <div class="tl-rail">
@@ -492,8 +527,10 @@ function timelineItem(rev: NoteRevision, latest: boolean): string {
         <span class="tl-line"></span>
       </div>
       <button class="tl-content" type="button" aria-pressed="${latest}">
-        <span class="tl-head"><strong>Revision ${rev.revision}</strong><span class="ev-chip ${eventClass}">${eventLabel}</span></span>
-        <span class="tl-time">${fmt(rev.occurred_at)}${latest ? ' · Latest' : ''}</span>
+        <span class="tl-head"><strong>Revision ${rev.revision}</strong>${latest ? '<span class="badge">Latest</span>' : ''}</span>
+        <span class="tl-credit">${esc(revisionCredit(rev))}</span>
+        ${base ? `<span class="tl-time">${base}</span>` : ''}
+        <span class="tl-time">${fmt(rev.occurred_at)}</span>
       </button>
     </li>`;
 }
@@ -503,26 +540,28 @@ function timelineItem(rev: NoteRevision, latest: boolean): string {
 // ---------------------------------------------------------------------------
 
 function openNoteEditor(
-  note: Note | undefined,
+  note: NoteRevision | undefined,
   teams: Team[],
   onDone: () => void,
+  historical = false,
 ): void {
+  const heading = note ? `Edit from revision ${note.revision}` : 'New note';
   const overlay = showDialog(`
     <div class="modal">
-      <h3>${note ? 'Edit note' : 'New note'}</h3>
+      <h3>${heading}</h3>
+      ${historical ? '<p class="hint">Saving makes this the latest version. The intervening revisions stay in History.</p>' : ''}
       <form id="note-form">
         <label>Title
           <input id="n-title" type="text" required maxlength="255" value="${note ? esc(note.title) : ''}" />
         </label>
-        <label>Team
-          <select id="n-team" ${note ? 'disabled' : ''}>
+        ${note ? '' : `<label>Team
+          <select id="n-team">
             <option value="">Personal (only you can see it)</option>
             ${teams
-              .map((t) => `<option value="${t.id}" ${note?.team_id === t.id ? 'selected' : ''}>${esc(t.name)}</option>`)
+              .map((t) => `<option value="${t.id}">${esc(t.name)}</option>`)
               .join('')}
           </select>
-        </label>
-        ${note ? '<p class="hint muted">The team is fixed when the note is created — moving it between contexts is a bigger decision.</p>' : ''}
+        </label>`}
         <label>Content
           <textarea id="n-content" rows="8">${note ? esc(note.content) : ''}</textarea>
         </label>
@@ -532,7 +571,7 @@ function openNoteEditor(
           <button type="submit" class="btn btn-primary">${note ? 'Save revision' : 'Create note'}</button>
         </div>
       </form>
-    </div>`, note ? 'Edit note' : 'New note');
+    </div>`, heading);
 
   const form = overlay.querySelector<HTMLFormElement>('#note-form')!;
   overlay.querySelector('#n-cancel')!.addEventListener('click', () => overlay.close());
@@ -541,11 +580,11 @@ function openNoteEditor(
     e.preventDefault();
     const title = overlay.querySelector<HTMLInputElement>('#n-title')!.value.trim();
     const content = overlay.querySelector<HTMLTextAreaElement>('#n-content')!.value;
-    const teamId = overlay.querySelector<HTMLSelectElement>('#n-team')!.value || null;
+    const teamId = overlay.querySelector<HTMLSelectElement>('#n-team')?.value || null;
     try {
       if (note) {
-        await currentClient().updateNote(note.id, { title, content });
-        toast('Saved — a new revision was appended to the history.', 'ok');
+        await currentClient().updateNote(note.id, { title, content, base_revision: note.revision });
+        toast('Note saved', 'ok');
       } else {
         await currentClient().createNote(title, content, teamId);
         toast('Note created.', 'ok');

@@ -6,8 +6,10 @@ current state is the latest revision, and the full
 history — including the 'deleted' tombstone — is always queryable.
 """
 
+from datetime import datetime, timezone
+
 from database import DbClient, insert_row, query_one, query_rows
-from errors import NotFoundError, PermissionDeniedError
+from errors import BadRequestError, NotFoundError, PermissionDeniedError
 from models import NoteRevision, new_id, utcnow
 from models.note import NOTE_CREATED, NOTE_DELETED, NOTE_UPDATED
 from models.team_member import MEMBER_JOINED
@@ -23,6 +25,12 @@ _QUERY_WORDS = f"extractAll(lowerUTF8(%(q)s), {_WORD_PATTERN})"
 _SEARCH_MATCH = f"hasAllTokens({_SEARCH_WORDS}, {_QUERY_WORDS})"
 
 
+def _as_utc(value: datetime) -> datetime:
+    # These columns are UTC, but the driver can return naive UTC datetimes.
+    # Reinserting a naive one would interpret it in the API host's timezone.
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
 def _to_revision(row: dict) -> NoteRevision:
     return NoteRevision(
         id=row["note_id"],
@@ -32,8 +40,10 @@ def _to_revision(row: dict) -> NoteRevision:
         content=row["content"],
         team_id=row["team_id"] or None,
         created_by=row["created_by"],
-        created_at=row["created_at"],
-        occurred_at=row["occurred_at"],
+        created_at=_as_utc(row["created_at"]),
+        occurred_at=_as_utc(row["occurred_at"]),
+        actor_id=row["actor_id"],
+        base_revision=row["base_revision"],
     )
 
 
@@ -78,6 +88,8 @@ def _insert_revision(
     created_by: str,
     created_at,
     occurred_at,
+    actor_id: str,
+    base_revision: int | None = None,
 ) -> NoteRevision:
     insert_row(db, "notes", {
         "note_id": note_id,
@@ -89,10 +101,13 @@ def _insert_revision(
         "created_by": created_by,
         "created_at": created_at,
         "occurred_at": occurred_at,
+        "actor_id": actor_id,
+        "base_revision": base_revision,
     })
     return NoteRevision(
         id=note_id, revision=revision, event=event, title=title, content=content,
         team_id=team_id, created_by=created_by, created_at=created_at, occurred_at=occurred_at,
+        actor_id=actor_id, base_revision=base_revision,
     )
 
 
@@ -117,6 +132,7 @@ def create_note(
         db, note_id=new_id(), revision=1, event=NOTE_CREATED,
         title=title, content=content, team_id=team_id,
         created_by=creator.id, created_at=now, occurred_at=now,
+        actor_id=creator.id,
     )
 
 
@@ -190,22 +206,33 @@ def update_note(
     note_id: str,
     title: str | None = None,
     content: str | None = None,
+    base_revision: int | None = None,
 ) -> NoteRevision:
     """Append an 'updated' revision. `team_id` is immutable by design."""
     note = get_note(db, user=user, note_id=note_id)
-    new_title = title if title is not None else note.title
-    new_content = content if content is not None else note.content
+    base = note
+    if base_revision is not None and base_revision != note.revision:
+        row = query_one(
+            db,
+            "SELECT * FROM notes WHERE note_id = %(id)s AND revision = %(revision)s LIMIT 1",
+            {"id": note_id, "revision": base_revision},
+        )
+        if not row or row["event"] == NOTE_DELETED:
+            raise BadRequestError("Base revision must be a saved version of this note")
+        base = _to_revision(row)
     return _insert_revision(
         db,
         note_id=note_id,
         revision=_next_revision(db, note_id),
         event=NOTE_UPDATED,
-        title=new_title,
-        content=new_content,
+        title=title if title is not None else base.title,
+        content=content if content is not None else base.content,
         team_id=note.team_id,
         created_by=note.created_by,
         created_at=note.created_at,
         occurred_at=utcnow(),
+        actor_id=user.id,
+        base_revision=base.revision,
     )
 
 
@@ -224,6 +251,7 @@ def delete_note(db: DbClient, *, user: User, note_id: str) -> None:
         created_by=note.created_by,
         created_at=note.created_at,
         occurred_at=utcnow(),
+        actor_id=user.id,
     )
 
 
@@ -240,5 +268,21 @@ def get_note_history(db: DbClient, *, user: User, note_id: str) -> list[NoteRevi
         raise NotFoundError("Note not found")
     revisions = [_to_revision(r) for r in rows]
     # created_by/team_id are immutable across revisions, so check the first one.
-    _check_access(db, user, revisions[0])
+    first = revisions[0]
+    _check_access(db, user, first)
+    # Look up identities from the log, not the current team roster. Former
+    # members keep their credit, and only authorized note readers see names.
+    ids = {first.created_by}
+    ids.update(rev.actor_id for rev in revisions if rev.actor_id)
+    names = {
+        row["id"]: row["full_name"] for row in query_rows(
+            db, "SELECT id, full_name FROM users WHERE id IN %(ids)s", {"ids": tuple(ids)}
+        )
+    }
+    for rev in revisions:
+        if rev.event == NOTE_CREATED and rev.actor_id is None:
+            rev.actor_id = rev.created_by
+        rev.created_at = first.created_at
+        rev.created_by_name = names.get(first.created_by)
+        rev.actor_name = names.get(rev.actor_id) if rev.actor_id else None
     return revisions
