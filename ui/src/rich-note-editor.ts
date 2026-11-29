@@ -7,7 +7,7 @@ import { Markdown } from '@tiptap/markdown';
 import StarterKit from '@tiptap/starter-kit';
 import { Tokenizer } from 'marked';
 import { icon } from './icons';
-import { enableNoteImage, noteImageUrl } from './note-markdown';
+import { enableNoteImage, loadNoteAttachment, noteAttachment, noteImageUrl, type NoteImageAccess } from './note-markdown';
 
 // Match the reader's literal treatment of raw HTML. Fenced code and Markdown
 // autolinks are handled by Marked's separate tokenizers.
@@ -16,7 +16,7 @@ tokenizer.html = () => undefined;
 tokenizer.tag = () => undefined;
 tokenizer.url = () => undefined; // The reader only links explicit Markdown links and autolinks.
 
-const NoteImage = Image.extend({
+const noteImageExtension = (access?: NoteImageAccess) => Image.extend({
   parseHTML() {
     return [{
       tag: 'span[data-note-image]',
@@ -47,7 +47,12 @@ const NoteImage = Image.extend({
       dom.className = 'note-image';
       dom.contentEditable = 'false';
       const { src, alt } = node.attrs;
-      if (typeof src === 'string' && noteImageUrl(src)) {
+      const attached = typeof src === 'string' ? noteAttachment(src) : undefined;
+      if (attached) {
+        dom.className = 'note-attachment';
+        dom.textContent = 'Loading attached image…';
+        loadNoteAttachment(dom, attached.noteId, attached.imageId, alt ?? '', access);
+      } else if (typeof src === 'string' && noteImageUrl(src)) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn btn-ghost btn-sm';
@@ -138,22 +143,22 @@ const NoteCodeBlock = CodeBlock.extend({
   },
 });
 
-export const noteEditorExtensions = () => [
+export const noteEditorExtensions = (access?: NoteImageAccess) => [
   StarterKit.configure({ codeBlock: false, paragraph: false, link: { openOnClick: false }, underline: false, trailingNode: false }),
   NoteParagraph,
   NoteCodeBlock,
-  NoteImage,
+  noteImageExtension(access),
   TableKit.configure({ table: { renderWrapper: true } }),
   Markdown.configure({ markedOptions: noteEditorMarkdownOptions }),
 ];
 
 export const noteEditorMarkdownOptions = { tokenizer, breaks: true, gfm: true };
 
-export function mountRichNoteEditor(host: HTMLElement, toolbar: HTMLElement, original: string) {
+export function mountRichNoteEditor(host: HTMLElement, toolbar: HTMLElement, original: string, access?: NoteImageAccess) {
   const editor: Editor = new Editor({
     element: host,
     injectCSS: false,
-    extensions: noteEditorExtensions(),
+    extensions: noteEditorExtensions(access),
     contentType: 'markdown',
     content: original,
     editorProps: {
@@ -209,6 +214,13 @@ export function mountRichNoteEditor(host: HTMLElement, toolbar: HTMLElement, ori
     getMarkdown: () => editor.state.doc.eq(initial) ? original : editor.getMarkdown(),
     isDirty: () => !editor.state.doc.eq(initial),
     focus: () => editor.commands.focus('start'),
+    insertAttachment(src: string, alt: string) {
+      const image = { type: 'image', attrs: { src, alt } };
+      const added = editor.isEmpty
+        ? editor.chain().focus('start').insertContent(image).run()
+        : editor.chain().insertContentAt(editor.state.doc.content.size, { type: 'paragraph', content: [image] }).focus('end').run();
+      if (!added) throw new Error('Couldn’t insert the attached image.');
+    },
     setLocked(locked: boolean) {
       editor.setEditable(!locked, false);
       buttons.forEach((button) => { button.disabled = locked; });

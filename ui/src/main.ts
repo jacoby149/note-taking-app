@@ -16,6 +16,7 @@ import {
 import { runDemo } from './demo';
 import type { Choice } from './compare';
 import { icon } from './icons';
+import type { NoteImageAccess } from './note-markdown';
 
 // ---------------------------------------------------------------------------
 // State & helpers
@@ -87,9 +88,11 @@ type Route =
   | { name: 'teams' }
   | { name: 'team'; id: string };
 
-function notesUrl({ teamId = '', q = '', sort = 'recent' } = {}): string {
+function notesUrl({ teamIds = [], q = '', sort = 'recent' }: {
+  teamIds?: Iterable<string>; q?: string; sort?: string;
+} = {}): string {
   const params = new URLSearchParams();
-  if (teamId) params.set('team_id', teamId);
+  for (const id of teamIds) params.append('team_id', id);
   if (q) params.set('q', q);
   if (sort === 'team') params.set('sort', sort);
   return params.size ? `/notes?${params}` : '/notes';
@@ -309,7 +312,7 @@ type NotesLayout = 'list' | 'tiles';
 
 async function viewNotes(container: HTMLElement): Promise<void> {
   const params = new URLSearchParams(window.location.search);
-  const initialTeamId = params.get('team_id') ?? '';
+  const selectedTeams = new Set(params.getAll('team_id').filter(Boolean));
   const client = currentClient();
   const teams = (await client.listTeams()).sort((a, b) => a.name.localeCompare(b.name));
   const teamRanks = new Map(teams.map((team, index) => [team.id, index]));
@@ -332,36 +335,26 @@ async function viewNotes(container: HTMLElement): Promise<void> {
     </div>
     <div class="toolbar">
       <div class="search-field">${icon('search')}<input id="search" type="search" aria-label="Search notes by keyword" placeholder="Search title or content…" /></div>
-      <details class="library-options">
-        <summary class="btn btn-ghost">${icon('sliders')} Filter &amp; sort</summary>
-        <div class="library-options-panel">
-          <label>Filter by team
-            <select id="team-filter">
-              <option value="">All notes</option>
-              ${teams.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}
-              ${initialTeamId && !teamRanks.has(initialTeamId) ? `<option value="${esc(initialTeamId)}">Unavailable team</option>` : ''}
-            </select>
-          </label>
-          <label>Sort by
-            <select id="note-sort">
-              <option value="recent">Recently updated</option>
-              <option value="team">Team (A–Z)</option>
-            </select>
-          </label>
+      <details class="team-picker">
+        <summary class="btn btn-ghost">${icon('teams')} Filter by team</summary>
+        <div class="team-picker-panel" role="group" aria-label="Filter by team">
+          ${teams.map((t) => `
+            <label><input type="checkbox" value="${esc(t.id)}" /> <span>${esc(t.name)}</span></label>
+          `).join('') || '<p class="muted">You don’t belong to any teams yet.</p>'}
         </div>
       </details>
+      <select id="note-sort" class="library-sort" aria-label="Sort by">
+        <option value="recent">Recently updated</option>
+        <option value="team">Team (A–Z)</option>
+      </select>
       <div class="layout-switch" role="group" aria-label="Notes layout">
         <button type="button" class="btn" data-layout="list">${icon('list')} List</button>
         <button type="button" class="btn" data-layout="tiles">${icon('tiles')} Tiles</button>
       </div>
     </div>
     <div class="list-heading">
-      <div class="library-scope">
+      <div id="library-scope" class="library-scope">
         <h2>Notes</h2>
-        <button id="clear-team" type="button" class="badge badge-team" hidden>
-          ${icon('teams')} <span></span> ${icon('close')}
-        </button>
-        <span id="active-sort" class="muted" hidden>Team A–Z</span>
       </div>
       <span id="note-count" class="badge" aria-live="polite"></span>
     </div>
@@ -370,14 +363,12 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   const listEl = container.querySelector<HTMLElement>('#note-list')!;
   const count = container.querySelector('#note-count')!;
   const search = container.querySelector<HTMLInputElement>('#search')!;
-  const teamFilter = container.querySelector<HTMLSelectElement>('#team-filter')!;
   const sort = container.querySelector<HTMLSelectElement>('#note-sort')!;
-  const options = container.querySelector<HTMLDetailsElement>('.library-options')!;
-  const optionsButton = options.querySelector('summary')!;
-  const clearTeam = container.querySelector<HTMLButtonElement>('#clear-team')!;
-  const activeSort = container.querySelector<HTMLElement>('#active-sort')!;
+  const picker = container.querySelector<HTMLDetailsElement>('.team-picker')!;
+  const pickerButton = picker.querySelector('summary')!;
+  const teamChoices = picker.querySelectorAll<HTMLInputElement>('input');
+  const scope = container.querySelector('#library-scope')!;
   search.value = params.get('q') ?? '';
-  teamFilter.value = initialTeamId;
   sort.value = params.get('sort') === 'team' ? 'team' : 'recent';
 
   const layoutButtons = container.querySelectorAll<HTMLButtonElement>('.layout-switch button');
@@ -397,27 +388,40 @@ async function viewNotes(container: HTMLElement): Promise<void> {
     });
   });
   let request = 0;
-  let notes: Note[] = [];
+  let notes: Note[] | null = null;
 
   const updateSummary = () => {
-    const team = teamFilter.selectedOptions[0].textContent;
-    clearTeam.hidden = !teamFilter.value;
-    clearTeam.querySelector('span')!.textContent = team;
-    clearTeam.setAttribute('aria-label', `Clear team filter: ${team}`);
-    activeSort.hidden = sort.value !== 'team';
+    picker.classList.toggle('has-selection', selectedTeams.size > 0);
+    teamChoices.forEach((choice) => { choice.checked = selectedTeams.has(choice.value); });
+    scope.querySelectorAll('button').forEach((chip) => chip.remove());
+    for (const id of selectedTeams) {
+      const name = teamRanks.has(id) ? teamName(id)! : 'Unavailable team';
+      scope.insertAdjacentHTML('beforeend', `<button type="button" class="badge badge-team" data-team="${esc(id)}" aria-label="Remove ${esc(name)} filter">${icon('teams')} <span>${esc(name)}</span> ${icon('close')}</button>`);
+    }
   };
   updateSummary();
 
   const updateUrl = () => {
-    window.history.replaceState(null, '', notesUrl({ teamId: teamFilter.value, q: search.value, sort: sort.value }));
+    window.history.replaceState(null, '', notesUrl({ teamIds: selectedTeams, q: search.value, sort: sort.value }));
   };
 
-  const drawCards = () => {
-    if (!notes.length) return;
+  const drawList = () => {
+    if (!notes) return;
+    const matches = selectedTeams.size
+      ? notes.filter((note) => note.team_id !== null && selectedTeams.has(note.team_id))
+      : notes;
+    count.textContent = `${matches.length} ${matches.length === 1 ? 'note' : 'notes'}`;
+    if (!matches.length) {
+      listEl.innerHTML = search.value.trim() || selectedTeams.size
+        ? '<div class="empty"><strong>No matching notes</strong><p>Try a different search or team filter.</p></div>'
+        : `<div class="empty">${icon('notes')}<strong>Start with a note</strong><p>Create a note of your own, or run the demo to see a shared note’s history.</p><button class="btn btn-ghost" id="demo-from-empty">${icon('play')} Run the demo</button></div>`;
+      listEl.querySelector('#demo-from-empty')?.addEventListener('click', openDemo);
+      return;
+    }
     // Keep the API's newest-first order within each team and when switching back.
     const rows = sort.value === 'team'
-      ? [...notes].sort((a, b) => teamRank(a.team_id) - teamRank(b.team_id))
-      : notes;
+      ? [...matches].sort((a, b) => teamRank(a.team_id) - teamRank(b.team_id))
+      : matches;
     listEl.innerHTML = rows
       .map(
         (n) => `
@@ -443,25 +447,17 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   const refreshList = async () => {
     window.clearTimeout(debounce);
     const q = search.value.trim();
-    const teamId = teamFilter.value;
     const id = ++request;
     listEl.setAttribute('aria-busy', 'true');
     try {
-      const rows = await client.listNotes({ q: q || null, teamId: teamId || null });
+      // The API already limits results to notes the current user can access.
+      const rows = await client.listNotes({ q: q || null });
       if (id !== request || !listEl.isConnected) return;
       notes = rows;
-      count.textContent = `${rows.length} ${rows.length === 1 ? 'note' : 'notes'}`;
-      if (rows.length === 0) {
-        listEl.innerHTML = q || teamId
-          ? '<div class="empty"><strong>No matching notes</strong><p>Try a different search or team filter.</p></div>'
-          : `<div class="empty">${icon('notes')}<strong>Start with a note</strong><p>Create a note of your own, or run the demo to see a shared note’s history.</p><button class="btn btn-ghost" id="demo-from-empty">${icon('play')} Run the demo</button></div>`;
-        listEl.querySelector('#demo-from-empty')?.addEventListener('click', openDemo);
-        return;
-      }
-      drawCards();
+      drawList();
     } catch (e) {
       if (id === request) {
-        notes = [];
+        notes = null;
         count.textContent = '';
         listEl.innerHTML = `<div class="empty"><p class="error-text">${esc(apiErr(e))}</p></div>`;
       }
@@ -480,24 +476,34 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   const applyTeamFilter = () => {
     updateSummary();
     updateUrl();
-    void refreshList();
+    drawList();
   };
-  teamFilter.addEventListener('change', applyTeamFilter);
-  clearTeam.addEventListener('click', () => {
-    teamFilter.value = '';
+  teamChoices.forEach((choice) => choice.addEventListener('change', () => {
+    if (choice.checked) selectedTeams.add(choice.value);
+    else selectedTeams.delete(choice.value);
     applyTeamFilter();
-    optionsButton.focus();
+  }));
+  scope.addEventListener('click', (event) => {
+    const chip = (event.target as Element).closest<HTMLButtonElement>('button[data-team]');
+    if (!chip) return;
+    const index = [...selectedTeams].indexOf(chip.dataset.team!);
+    selectedTeams.delete(chip.dataset.team!);
+    applyTeamFilter();
+    const chips = scope.querySelectorAll<HTMLButtonElement>('button');
+    (chips[index] ?? chips[index - 1] ?? pickerButton).focus();
   });
-  options.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && options.open) {
-      options.open = false;
-      optionsButton.focus();
+  picker.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && picker.open) {
+      picker.open = false;
+      pickerButton.focus();
     }
   });
+  container.addEventListener('click', (event) => {
+    if (!picker.contains(event.target as Node)) picker.open = false;
+  });
   sort.addEventListener('change', () => {
-    updateSummary();
     updateUrl();
-    drawCards();
+    drawList();
   });
 
   await refreshList();
@@ -760,7 +766,7 @@ async function viewNoteDetail(container: HTMLElement, id: string, reopenHistory?
     const rev = revisions[index];
     showSnapshotLabel();
     snapshotTitle.textContent = rev.title;
-    renderNoteMarkdown(snapshotBody, rev.content);
+    renderNoteMarkdown(snapshotBody, rev.content, { noteId: rev.id, client });
     if (editBtn) editBtn.innerHTML = `${icon('edit')} ${index ? 'Edit this revision' : 'Edit'}`;
     setMode('read');
   }
@@ -820,6 +826,7 @@ async function viewNoteDetail(container: HTMLElement, id: string, reopenHistory?
       title: base.title,
       content: merge?.content ?? base.content,
       alternateTitle: merge?.other.title,
+      imageAccess: { noteId: id, client },
       hint: merge || selected !== 0 ? 'Saving creates a new latest revision. Earlier versions stay in History.' : undefined,
       saveLabel: merge ? 'Save merged revision' : 'Save revision',
       onCancel: () => endWork(trigger),
@@ -980,6 +987,7 @@ function openNewNote(
   window.scrollTo(0, 0);
   mountDocumentEditor(container.querySelector('#draft-title')!, container.querySelector('#draft-body')!, {
     title: draft?.title ?? '', content: draft?.content ?? '', alternateTitle: draft?.alternateTitle,
+    hint: draft ? (draft.content.includes('note-image:') ? 'Remove private images from other notes before saving this draft.' : undefined) : 'Save this note first to upload a private image.',
     sharing: draft ? undefined : { teams, teamId },
     saveLabel: draft ? 'Save as new note' : 'Create note',
     onCancel: () => void render(),
@@ -996,6 +1004,7 @@ function mountDocumentEditor<T>(
   workspace: HTMLElement,
   options: {
     title: string; content: string; alternateTitle?: string; hint?: string;
+    imageAccess?: NoteImageAccess;
     sharing?: { teams: Team[]; teamId: string }; saveLabel: string;
     onCancel: () => void;
     onSave: (title: string, content: string, teamId: string | null) => Promise<T>;
@@ -1020,6 +1029,11 @@ function mountDocumentEditor<T>(
       ${options.alternateTitle !== undefined && options.alternateTitle !== options.title ? '<button type="button" class="btn btn-ghost btn-sm" id="use-second-title">Use second title</button>' : ''}
       <div class="document-editor-tools">
         <div class="document-formatting" role="group" aria-label="Text formatting"></div>
+        ${options.imageAccess ? `<div class="editor-attachments">
+          <input id="note-image-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          <button id="note-image-upload" type="button" class="btn btn-ghost btn-sm" disabled>${icon('plus')} Upload image</button>
+          <span id="note-image-status" class="muted" role="status"></span>
+        </div>` : ''}
         ${options.hint ? `<span class="hint">${esc(options.hint)}</span>` : ''}
       </div>
       <div class="note-body note-markdown document-content"><p class="muted" role="status">Loading editor…</p></div>
@@ -1044,15 +1058,19 @@ function mountDocumentEditor<T>(
   const cancel = form.querySelector<HTMLButtonElement>('#document-cancel')!;
   const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
   const error = form.querySelector<HTMLElement>('.form-error')!;
+  const fileInput = form.querySelector<HTMLInputElement>('#note-image-file');
+  const upload = form.querySelector<HTMLButtonElement>('#note-image-upload');
+  const imageStatus = form.querySelector<HTMLElement>('#note-image-status');
   if (team) team.value = options.sharing?.teamId ?? '';
   const initialTeam = team?.value;
   let editor: ReturnType<typeof import('./rich-note-editor')['mountRichNoteEditor']> | undefined;
   let saving = false;
+  let uploading = false;
   let disposed = false;
   const dirty = () => title.value !== options.title || editor?.isDirty() || team?.value !== initialTeam;
   const session = {
-    pending: () => form.isConnected && (saving || dirty()),
-    canLeave: () => !form.isConnected || (!saving && (!dirty() || window.confirm('Discard your unsaved changes?'))),
+    pending: () => form.isConnected && (saving || uploading || dirty()),
+    canLeave: () => !form.isConnected || (!saving && !uploading && (!dirty() || window.confirm('Discard your unsaved changes?'))),
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -1070,8 +1088,9 @@ function mountDocumentEditor<T>(
   void import('./rich-note-editor').then(({ mountRichNoteEditor }) => {
     if (disposed || !form.isConnected) return;
     content.replaceChildren();
-    editor = mountRichNoteEditor(content, toolbar, options.content);
+    editor = mountRichNoteEditor(content, toolbar, options.content, options.imageAccess);
     submit.disabled = false;
+    if (upload) upload.disabled = false;
     if (options.title && document.activeElement === previouslyFocused) editor.focus();
   }).catch(() => {
     if (!disposed) content.textContent = 'Couldn’t load the editor. Cancel and try again.';
@@ -1086,15 +1105,43 @@ function mountDocumentEditor<T>(
     title.value = options.alternateTitle!;
     title.focus();
   });
+
+  const imageAccess = options.imageAccess;
+  if (imageAccess && fileInput && upload && imageStatus) {
+    upload.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (!editor || !file || saving || uploading) return;
+      if (file.size > 8 * 1024 * 1024) {
+        imageStatus.textContent = 'Choose an image under 8 MiB.';
+        return;
+      }
+      uploading = upload.disabled = submit.disabled = cancel.disabled = true;
+      imageStatus.textContent = 'Uploading image…';
+      try {
+        const { reference } = await imageAccess.client.uploadNoteImage(imageAccess.noteId, file);
+        if (disposed || !form.isConnected) return;
+        const alt = file.name.replace(/\.[^.]+$/, '').replace(/[\r\n]/g, ' ').trim() || 'Attached image';
+        editor.insertAttachment(reference, alt);
+        imageStatus.textContent = 'Image added. Save the note to keep it in this revision.';
+      } catch (err) {
+        imageStatus.textContent = apiErr(err);
+      } finally {
+        uploading = upload.disabled = submit.disabled = cancel.disabled = false;
+      }
+    });
+  }
   const lock = (value: boolean) => {
     saving = title.readOnly = submit.disabled = cancel.disabled = value;
     editor?.setLocked(value);
     if (team) team.disabled = value;
     if (otherTitle) otherTitle.disabled = value;
+    if (upload) upload.disabled = value;
   };
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (saving || !editor) return;
+    if (saving || uploading || !editor) return;
     const cleanTitle = title.value.trim();
     if (!cleanTitle) {
       error.textContent = 'Enter a title for the note.';
@@ -1246,7 +1293,7 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
       <section class="panel">
         <div class="team-notes-heading row-gap">
           <h3>Team notes</h3>
-          <a class="btn btn-ghost btn-sm" href="${esc(notesUrl({ teamId: team.id }))}">View team notes ${icon('arrow')}</a>
+          <a class="btn btn-ghost btn-sm" href="${esc(notesUrl({ teamIds: [team.id] }))}">View team notes ${icon('arrow')}</a>
           <button id="team-new-note" class="btn btn-ghost btn-sm">+ New</button>
         </div>
         <div class="card-list">

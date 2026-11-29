@@ -133,6 +133,18 @@ history and rejoin as regular members if added again.
 
 ## Notes
 
+### Note image attachments 🔒
+
+| Endpoint | Contract |
+| --- | --- |
+| `POST /api/v1/notes/{note_id}/images` | On an existing live note, upload raw JPEG, PNG, or WebP bytes (8 MiB and 16 megapixels max; no animation). Returns `201 {"image_id": "…", "reference": "note-image:<note_id>/<image_id>"}`. Insert the reference as a Markdown image destination and save the revision. |
+| `GET /api/v1/notes/{note_id}/images/{image_id}/url` | Issues `{ "url": "…", "expires_at": 1780000000 }` after checking note-history access and object ownership. The relative signed URL expires after 60 seconds. |
+| `GET <signed url>` | Requires a Bearer token for the same viewer and rechecks note-history access. Returns raster bytes with `Cache-Control: private, no-store`. No redirect to the object store. |
+
+Cross-note, nonexistent, or malformed private image references are rejected
+when saving a note. A deleted note remains readable through history by an
+authorized reader, but it cannot accept uploads.
+
 ### `POST /api/v1/notes` 🔒 — create a note
 
 **Body** — `team_id` is **optional**; omit it (or pass `null`) for a personal note.

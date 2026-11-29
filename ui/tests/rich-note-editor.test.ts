@@ -29,3 +29,11 @@ test('rich editor treats raw HTML as literal text and preserves longer code fenc
   expect(parsed.child(1).textContent).toBe('```');
   expect(schema.nodeFromJSON(markdown.parse(markdown.serialize(parsed.toJSON()))).eq(parsed)).toBe(true);
 });
+
+test('rich editor preserves private image references as Markdown image destinations', () => {
+  const reference = 'note-image:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  const parsed = schema.nodeFromJSON(markdown.parse(`![Team photo](${reference})`));
+  parsed.check();
+  expect(parsed.firstChild?.firstChild?.attrs.src).toBe(reference);
+  expect(schema.nodeFromJSON(markdown.parse(markdown.serialize(parsed.toJSON()))).eq(parsed)).toBe(true);
+});

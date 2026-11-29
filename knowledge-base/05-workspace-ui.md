@@ -14,16 +14,18 @@ then finish the draft in the document. Saving
 appends a new latest revision and records both sources in History. Deleted
 notes are read-only, including in the demo.
 
-In the Library, open **Filter & sort** to narrow the list to one team or change
-the order. The active team appears beside **Notes**; dismiss it to show all
-teams without clearing the search. **Team (A–Z)** orders matching notes by team
-name and puts personal notes last. The default is **Recently updated**; notes
-from the same team stay newest-first when sorted by team.
+In the Library, use **Filter by team** to see notes from any of the checked
+teams. Each selection appears beside **Notes** as a removable chip. Clear the
+last team to show all accessible notes, including personal notes, without
+clearing the search. In the separate sort dropdown, **Team (A–Z)** orders
+matching notes by team name and puts personal notes last. The default is
+**Recently updated**; notes from the same team stay newest-first when sorted
+by team.
 
 **View team notes** on a team's page opens the Library with that team selected.
-The Library lives at `/notes` and stores the current team (`team_id`), search
-(`q`), and team sort (`sort=team`) in the URL so the view survives a refresh and
-can be shared with another person who already has access.
+The Library lives at `/notes` and stores each selected team (one `team_id` per
+team), search (`q`), and team sort (`sort=team`) in the URL so the view survives
+a refresh and can be shared with another person who already has access.
 
 In **Your notes**, switch between **List** and **Tiles**. Tiles lay out notes
 like notebook pages, with a longer preview that preserves line breaks. Both
@@ -44,7 +46,9 @@ a fenced `mermaid` block to edit its source alongside the live diagram. Broken
 diagrams still show their source. Standard `![description](https://…)` images
 are loaded only when the reader clicks to load them, and no referrer is sent to
 the host. Use those Markdown images instead of embedding an image inside a
-diagram. Photo uploads and private media storage are not implemented.
+diagram. To upload a private image, save the note first, then choose **Upload
+image** in its editor. Saving records the private reference in that revision.
+Another note cannot reuse that reference, including in a comparison draft.
 
 On a team's page, owners and admins see the member controls. Only the owner
 sees **Make admin**, **Make member**, and **Delete team**. Deleting a team

@@ -49,3 +49,11 @@ class ConflictError(AppError):
     """The operation conflicts with current state, e.g. duplicate email (409)."""
 
     status_code = 409
+
+
+class PayloadTooLargeError(AppError):
+    status_code = 413
+
+
+class ServiceUnavailableError(AppError):
+    status_code = 503

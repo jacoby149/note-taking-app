@@ -62,9 +62,7 @@ def _fresh_schema(_ch):
 def client(_ch):
     """A TestClient whose `get_db` dependency is routed to the test database.
 
-    The override hands out a *thread-local* test client, mirroring production
-    (`database.get_client`): clickhouse-connect clients are session-scoped and
-    reject concurrent queries, so each worker thread gets its own.
+    The override hands out a thread-local, sessionless client, like production.
     """
     tl = threading.local()
     host = os.environ["CLICKHOUSE_HOST"]
@@ -75,7 +73,7 @@ def client(_ch):
     def override_get_db():
         c = getattr(tl, "client", None)
         if c is None:
-            c = get_client(host=host, port=port, username=user, password=password, database=TEST_DATABASE)
+            c = get_client(host=host, port=port, username=user, password=password, database=TEST_DATABASE, autogenerate_session_id=False)
             tl.client = c
         yield c
 
