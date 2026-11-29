@@ -10,6 +10,8 @@ from datetime import datetime
 
 @dataclass
 class User:
+    """An account record with the password hash used to verify sign-ins."""
+
     id: str
     email: str
     password_hash: str  # never serialized; kept for authentication

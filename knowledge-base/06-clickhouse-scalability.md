@@ -23,7 +23,8 @@ MergeTree primary index is sparse: the sort key lets it skip groups of rows
 
 Source: [schema](../api/db/schema.sql), [note queries](../api/services/notes.py),
 [membership queries](../api/services/teams.py), and
-[auth queries](../api/services/auth.py).
+[auth queries](../api/services/auth.py). For tokenization, candidate selection,
+and index backfill, see [how notes search works](./07-note-search.md).
 
 ## What ClickHouse actually pruned
 

@@ -62,6 +62,7 @@ def query_rows(db: Client, sql: str, parameters: dict | None = None) -> list[dic
 
 
 def query_one(db: Client, sql: str, parameters: dict | None = None) -> dict | None:
+    """Return the first result row, or None if the query found nothing."""
     rows = query_rows(db, sql, parameters)
     return rows[0] if rows else None
 

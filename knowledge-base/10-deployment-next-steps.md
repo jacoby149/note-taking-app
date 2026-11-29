@@ -1,0 +1,52 @@
+# 10 — What we would do with more time: company deployment
+
+An engineer should be able to deploy Nothing Notes to company infrastructure
+without copying their personal AWS keys into a container. The goal is a
+private bucket, a narrowly scoped application role, and documented settings
+that make the same deployment reproducible in staging and production.
+
+## Today vs. a production deployment
+
+Today, [Compose](./08-local-stack.md) starts local MinIO. The API uses an
+S3-compatible client with an endpoint and explicit credentials; it does not
+load a task or pod role automatically. The checked-in
+[`api/.env.example`](../api/.env.example) documents settings for a direct API
+run, not a production deployment profile. The following is proposed work.
+
+```mermaid
+flowchart LR
+    Engineer["Engineer"] -->|"Sign in"| Identity["IAM Identity Center"]
+    Identity -->|"Temporary human access"| Deploy["Deploy or troubleshoot"]
+    API["FastAPI container"] -->|"Request temporary credentials"| Role["Task or pod IAM role"]
+    Role -->|"Short-lived credentials"| API
+    API -->|"Read and write approved note objects"| Bucket[("Private S3 bucket")]
+```
+
+1. **Make the storage backend configurable.** Keep MinIO for local work. Add a
+   production storage option with an explicit bucket and AWS region (and an
+   optional endpoint for compatible stores). Use an AWS SDK with its default
+   credential provider chain in the AWS path. Provision the private bucket
+   outside the app, block public access, and give the app role only the object
+   permissions it needs under `notes/`. Keep image URLs pointing at the API so
+   it can still check note permissions before serving bytes.
+2. **Give the running container its own identity.** On ECS, attach an
+   [IAM task role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html)
+   to the API task. On EKS, use
+   [Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html)
+   (or the company's existing IAM roles for service accounts setup). The SDK
+   obtains and refreshes temporary role credentials; no static AWS access keys
+   in images, env files, or shared volumes. AWS IAM Identity Center (formerly
+   AWS SSO) is for **people** deploying or troubleshooting, not the workload's
+   identity or the app's own login system.
+3. **Document the deployment inputs.** Add a checked-in example env file with
+   placeholder values and a deploy configuration that explicitly maps them
+   into the container. Document required values and precedence. Keep ordinary
+   settings such as backend, bucket, region, ClickHouse host, and log level in
+   deployment config. Inject the JWT signing secret and database credentials
+   from the platform's secret manager. Fail startup clearly if the production
+   profile is incomplete rather than falling back to local defaults.
+4. **Prove the deployment in staging.** Run a smoke test that uploads and
+   reads through the API using only the workload role. Confirm the bucket is
+   not public, the role cannot reach unrelated buckets or prefixes, and
+   removing team access blocks existing image links. Test backup and restore
+   across ClickHouse and S3 so old revisions still open with their images.

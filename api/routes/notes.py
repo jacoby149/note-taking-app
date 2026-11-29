@@ -32,12 +32,14 @@ def list_notes(
     user: CurrentUser,
     db: DbClient,
     team_id: str | None = Query(default=None, description="Only notes of this team."),
-    q: str | None = Query(default=None, min_length=1, description="Match all words in title and content."),
+    q: str | None = Query(
+        default=None, min_length=1, description="Match all words in title and content."
+    ),
 ):
     """List the current state of the user's notes: personal notes plus notes
     from every team they belong to. Deleted notes are excluded. Optionally
     filter by team or full-text query."""
-    return note_service.list_notes(db, user=user, team_id=team_id, q=q)
+    return note_service.list_notes(db, user=user, team_id=team_id, search_query=q)
 
 
 @router.get("/{note_id}", response_model=NoteOut)
@@ -61,8 +63,13 @@ def update_note(note_id: str, body: NoteUpdate, user: CurrentUser, db: DbClient)
     Omitted fields come from the base. A merge records a second source.
     The note's team cannot change."""
     return note_service.update_note(
-        db, user=user, note_id=note_id, title=body.title, content=body.content,
-        base_revision=body.base_revision, merge_revision=body.merge_revision,
+        db,
+        user=user,
+        note_id=note_id,
+        title=body.title,
+        content=body.content,
+        base_revision=body.base_revision,
+        merge_revision=body.merge_revision,
     )
 
 

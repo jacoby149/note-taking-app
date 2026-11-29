@@ -71,6 +71,7 @@ def client(_ch):
     password = os.environ["CLICKHOUSE_PASSWORD"]
 
     def override_get_db():
+        """Keep app requests on the test database, with one client per worker."""
         c = getattr(tl, "client", None)
         if c is None:
             c = get_client(host=host, port=port, username=user, password=password, database=TEST_DATABASE, autogenerate_session_id=False)
@@ -90,6 +91,7 @@ def auth_headers_factory(client):
     """Build a Bearer-token header dict by registering a fresh user."""
 
     def _make(email="user@example.com", password="password123", full_name="User"):
+        """Register one test user and return headers for their future requests."""
         r = client.post(
             "/api/v1/auth/register",
             json={"email": email, "password": password, "full_name": full_name},

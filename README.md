@@ -8,6 +8,13 @@ Nothing Notes is built for small teams whose decisions get scattered across
 chat threads, shared docs, and personal scratchpads. Give the team one place
 for the notes that matter, and keep private thoughts private.
 
+## Quick start (Docker)
+
+1. With Docker running and the Compose plugin installed, run `docker compose up --build` from the repository root.
+2. Open [localhost:3000](http://localhost:3000), create an account, and click **Run the demo**. For the API, open [Swagger UI](http://localhost:8000/docs).
+
+No `.env` file, local Python or Node install, or separate database setup required.
+
 ## Why Nothing Notes?
 
 Say Ada and Grace open the same launch plan. Ada adds a staging check while
@@ -28,10 +35,12 @@ search, attributed revision history, and guided merges between saved revisions.
 You can also look up a deleted note's history by ID. Run it locally with
 [Docker Compose](#quick-start-docker).
 
-**Planned:** Harden concurrent saves and add a way to restore deleted notes.
+**Still to do:** Safe concurrent saves, restoring deleted notes, and a
+[company deployment profile](./knowledge-base/10-deployment-next-steps.md).
 
 [Read the business case](./knowledge-base/business-case/README.md) ·
 [View the deck (PDF)](./knowledge-base/business-case/deck/ui-plan.pdf) ·
+[Backend architecture](#backend-architecture) ·
 [Explore the knowledge base](./knowledge-base/README.md)
 
 ---
@@ -110,28 +119,118 @@ in the new draft. Saving the merge adds a revision without replacing either sour
 | Framework | FastAPI + Uvicorn |
 | Validation / contracts | Pydantic v2 (`pydantic-settings`, `email-validator`) |
 | Database | ClickHouse 26.3 LTS (append-only revision log and inverted text index) via `clickhouse-connect` |
+| Object storage | Private MinIO (S3-compatible) for note images |
 | Auth | JWT (`PyJWT`) + bcrypt (`passlib`) |
 | Web UI | TypeScript + Vite (built with **Bun**), served by nginx which also proxies `/api` |
 | Tooling | **uv** (Python installs) and **Bun** (UI installs/builds), all wired into the Docker builds |
 | Packaging | Docker + Docker Compose |
 | Tests | `pytest` + FastAPI `TestClient` (against a real ClickHouse) |
 
----
+## Backend architecture
 
-## Quick start (Docker)
+FastAPI routes validate requests and call services. Services enforce note and
+team permissions, then use `clickhouse-connect` for SQL or the MinIO client
+for image bytes. There is no server-side login session. In Compose, nginx
+keeps browser requests on one origin, and only the API joins the internal
+network that reaches MinIO.
 
-Requires Docker with the Compose plugin.
-
-```bash
-cp api/.env.example api/.env   # optional — safe local defaults are built in
-docker compose up --build
+```mermaid
+flowchart LR
+    Browser["Browser"] --> UI["nginx · UI on :3000"]
+    UI -->|"/api"| API["FastAPI · :8000"]
+    API -->|"SQL"| DB[("ClickHouse · notes and permissions")]
+    API -->|"Internal media network"| Media[("MinIO · private image bytes")]
 ```
 
-That starts **ClickHouse** (`clickhouse`), the **API** (`api`), the **Web UI**
+### Authentication: hashed passwords and signed tokens
+
+- **Register:** Pydantic validates the email format and required fields. The
+  service checks for an existing account and stores a salted **bcrypt** hash,
+  never the plaintext password. Neither the password nor its hash appears in
+  the API response.
+- **Log in:** The service verifies the submitted password against the stored
+  hash. An unknown email and a wrong password both return the same `401`
+  message. A successful login or registration returns a signed **HS256 JWT**
+  with the user's ID (`sub`) and an expiration (`exp`, 24 hours by default).
+- **Use the API:** Protected routes read `Authorization: Bearer <token>`,
+  verify the signature and expiration, and load the user from ClickHouse.
+  A valid token identifies the caller; note and team services still check
+  ownership or current membership on each request.
+
+There is no shared session store, but there is also no server-side token
+revocation. Signing out of the demo clears its local token; a copy of that
+token remains usable until expiry. Before an internet-facing deployment, we'd
+enforce HTTPS, use a secret-managed signing key, and rate-limit login and
+registration. See [authentication in the architecture notes](./knowledge-base/02-architecture.md#authentication).
+
+### ClickHouse: keep history, derive current state
+
+Every create, edit, merge, or delete adds a full snapshot to a plain
+`MergeTree` table sorted by `(note_id, revision)`. Looking up one note by ID
+lets ClickHouse skip unrelated groups of rows. Listing notes keeps the newest
+row for each ID (`LIMIT 1 BY note_id`) and **then** removes deletion rows. That
+order is what keeps an older version from reappearing after a delete. History
+reads the same log without dropping old rows. Membership uses a different
+engine, `ReplacingMergeTree`: it only needs the latest join or leave per
+user and team, which `FINAL` resolves without waiting for background merges.
+
+**Deletion is soft, not erasure.** A delete hides the note from live views and
+search immediately, but authorized readers can still open its history. The
+revision rows remain in ClickHouse, and image objects remain in MinIO. There
+is no automatic cleanup today. Keeping that history makes past work auditable,
+but storage grows over time, and **Delete** is not a privacy purge.
+
+### Search: index the words, verify the latest revision
+
+`GET /api/v1/notes?q=café+planning` matches both whole words across title and
+body, ignoring case. The inverted text index (`notes_text_idx`) maps words to
+revision rows. Search uses it to find candidate note IDs within the viewer's
+personal and active-team scope (or within the requested team). It then picks
+each candidate's newest revision and checks the words again. If `café planning`
+appears only in an older version, that note stays out of the results. Results
+are sorted by last activity, not relevance. Old parts can still be searched
+before backfill, but may scan instead of using the index.
+[Search flow and backfill](./knowledge-base/07-note-search.md).
+
+### Images: store bytes separately, keep permissions in the API
+
+The API validates and re-encodes supported uploads, writes the bytes to a
+private MinIO bucket, and stores a note-scoped reference in ClickHouse. To read
+an image, the browser gets a **60-second API URL** bound to the viewer, note,
+and image. It still sends its Bearer token, and the API rechecks access before
+fetching bytes. A teammate who loses access cannot reuse an unexpired link.
+MinIO has no published port in Compose. ClickHouse and MinIO use separate
+volumes; both are needed to restore notes with their images.
+[Compose topology and image sequence](./knowledge-base/08-local-stack.md).
+
+### What scales today, and what doesn't
+
+- **Point reads fit the sort key.** In a synthetic test on ClickHouse 24.8
+  before the text index, a single note lookup selected **1 of 123 granules**
+  (groups of rows), while listing one team selected **123 of 123**. That's a
+  pruning measurement, not a latency or throughput claim.
+- **Browse and search still pay for history.** Team and owner aren't in the
+  sort key. Search narrows the candidate set when terms are selective, but
+  common terms or matches in old revisions can still mean a lot of work.
+- **API replicas don't solve database work or write races.** Stateless requests
+  can go to any replica. The current `max(revision) + 1` read and subsequent
+  insert do not serialize concurrent saves. Before claiming higher capacity,
+  we'd validate a current-state read model and measure rows read, p95 latency,
+  and correctness under concurrent saves.
+
+[Measurements and follow-up experiments](./knowledge-base/06-clickhouse-scalability.md).
+
+---
+
+## Local services
+
+The [quick start](#quick-start-docker) starts **ClickHouse** (`clickhouse`), the **API** (`api`), the **Web UI**
 (`ui`), and private **MinIO** object storage (`minio`). MinIO is only reachable
 from the API's internal Docker network. Its `image_data` volume is separate
 from ClickHouse and should be backed up alongside it. The API waits for
 ClickHouse to be healthy, then creates its schema idempotently.
+See [how the local stack is wired](./knowledge-base/08-local-stack.md) for the
+network diagram, image request flow, and where settings are loaded from.
 
 - **Web UI (the demo):** http://localhost:3000 — sign in (or create an account),
   then hit **▶ Run the demo**. nginx proxies `/api` to FastAPI, so the UI is
@@ -144,25 +243,15 @@ ClickHouse to be healthy, then creates its schema idempotently.
 **Private image uploads:** Edit a saved note to use the picture icon, paste an
 image, or drop one onto the note body. Then save the revision. JPEG, PNG and
 WebP are supported (up to 8 MiB and 16 megapixels). Do not publish the MinIO
-port or make the bucket public. For a
-non-local deployment, set strong `JWT_SECRET`, `MINIO_ACCESS_KEY`, and
-`MINIO_SECRET_KEY` values. A separately managed S3-compatible store should use
-a private bucket and an API-only service account scoped to that bucket; set
-the connection variables from [`api/.env.example`](api/.env.example).
+port or make the bucket public. To override Compose's development credentials,
+set `JWT_SECRET`,
+`MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY` in the shell or project-root env
+file. See the [deployment plan](./knowledge-base/10-deployment-next-steps.md)
+for how we'd configure a managed private bucket and workload credentials.
 
-**Upgrading an existing database:** Back up the ClickHouse data and follow the
-[ClickHouse upgrade guidance](https://clickhouse.com/docs/operations/update) for
-your installed version before deploying the new API. The API adds `notes_text_idx`
-on startup. Old notes are searchable immediately, but existing parts can fall
-back to a scan until indexed. To backfill them on the Compose database, run:
-
-```bash
-docker compose exec clickhouse clickhouse-client --user notes --password notes \
-  --database notes --query 'ALTER TABLE notes MATERIALIZE INDEX notes_text_idx'
-```
-
-Backfill runs in the background and can consume disk and CPU. It does not
-change note history.
+**Upgrading an existing database:** See the
+[ClickHouse index backfill instructions](./knowledge-base/07-note-search.md#upgrading-and-checking-the-index).
+Old notes remain searchable before backfill; unindexed parts may be scanned.
 
 <details>
 <summary><b>Try it with curl</b></summary>
@@ -209,7 +298,8 @@ curl -s "$B/notes/$NID/history" -H "Authorization: Bearer $TOK_B"
 
 ## Quick start (no Docker)
 
-You need a local ClickHouse server (any version ≥ 24) and [uv](https://docs.astral.sh/uv/) + [Bun](https://bun.sh).
+Use a local ClickHouse 26.3 LTS server, [uv](https://docs.astral.sh/uv/), and
+[Bun](https://bun.sh). For API overrides, copy `api/.env.example` to `api/.env`.
 
 ```bash
 # API (in api/)
@@ -226,19 +316,23 @@ cd ../ui && bun install && bun run dev   # http://localhost:3000, proxies /api �
 
 ## Running the tests
 
-The suite (in `api/tests/`) runs against a **real ClickHouse** using its own
-`notes_test` database (a fresh schema is rebuilt before every test), so start
-the database first:
+The backend suite runs mainly HTTP integration tests against **real ClickHouse**
+using a disposable `notes_test` database. Run from the repository root:
 
 ```bash
-docker compose up -d clickhouse
-cd api && source .venv/bin/activate     # or: uv venv && uv pip install -r requirements-dev.txt
-pytest
+docker compose up -d --wait clickhouse
+uv run --no-project --with-requirements api/requirements-dev.txt pytest api/tests
 ```
 
-```
-37 passed
-```
+See [what the backend tests prove](./knowledge-base/09-backend-testing.md) for
+regressions covered and how to run image tests against real MinIO.
+
+**Verified:** 53 backend tests passed with real ClickHouse; the suite also
+passed with real MinIO instead of the default in-memory storage substitute.
+The tests pin down the parallel-request 500 caused by shared ClickHouse
+sessions, check that search never returns a stale or deleted revision, and
+confirm that a revoked teammate can't use a previously issued image link.
+The search test also checks ClickHouse's query log for actual index use.
 
 ---
 
@@ -283,7 +377,7 @@ The backend lives in `api/` (organized **routes → services → models**, with
 │   └── nginx.conf
 ├── knowledge-base/        # the "what we're building" docs (start here)
 ├── CHANGELOG.md           # what changed, and when (orientation signal)
-└── docker-compose.yml     # clickhouse + api + ui
+└── docker-compose.yml     # clickhouse + minio + api + ui
 ```
 
 ## API at a glance
@@ -318,25 +412,11 @@ These are the choices that were genuinely debatable. Full reasoning lives in the
 [ADR](./knowledge-base/04-decisions.md).
 
 ### 1. Append-only, event-sourced data model on ClickHouse (ADR-2)
-*The biggest decision.* A normal note app UPDATEs and DELETEs rows. We went the
-other way: the database is **ClickHouse** (a columnar, append-only store) and
-**every change is a new row**.
-
-- **Notes are a durable revision log.** `create` / each `update` / `delete`
-  appends one row to a `MergeTree`, so the *latest revision per note* is the
-  current state (queried with `LIMIT 1 BY`) while **every historical revision
-  stays on disk, forever**. (We deliberately avoided `ReplacingMergeTree` here:
-  its background merges physically drop superseded revisions, which would eat
-  the audit trail.) That's the audit trail for free:
-  `GET /notes/{id}/history` shows every version — and even after a note is
-  "deleted" (a `deleted` tombstone row), its entire history is still
-  retrievable. People can back-pedal through what their notes used to say.
-- **Membership is an event log too** (`joined` / `left` rows on a
-  `ReplacingMergeTree`; latest event wins), and users/teams are immutable.
-  There is no UPDATE or DELETE anywhere in the app.
-- The trade-off we accepted: no transactional row-updates and a heavier data path
-  for a classic OLTP workload — fine for small-team note volume, and it buys the
-  full-history feature a row-store would require custom tables to fake.
+We chose one revision log over a mutable notes table plus a separate audit
+table. Saving the new state and preserving history are the same write. In
+return, browse queries do more work to derive current state, and ClickHouse
+doesn't give us transactional saves across revisions. See the
+[architecture above](#backend-architecture) for the read paths.
 
 ### 2. The sharing & permissions model (ADR-1)
 How do small teams share notes without building a full permissions system? We
@@ -358,11 +438,10 @@ single note with just one teammate, or make a team note read-only for some
 members — both documented as non-goals.
 
 ### 3. Stateless JWT authentication (ADR-4)
-We chose **stateless JWT bearer tokens** over server-side sessions. It scales
-trivially (no shared session store), is API-friendly across clients, and keeps the
-infrastructure minimal. The trade-off we accepted: **pure JWTs can't be revoked**
-until they expire (24h default) — there's no true "logout". See below for how we'd
-address that.
+Signed tokens let API replicas authenticate requests without sharing session
+state. We accepted that simpler infrastructure in exchange for not being able
+to revoke individual tokens early. See the
+[authentication flow above](#authentication-hashed-passwords-and-signed-tokens).
 
 ---
 
@@ -370,19 +449,31 @@ address that.
 
 Honest reflection — what we'd do differently or add given more time:
 
+- **Company deployment with private S3.** Keep MinIO for local development and
+  add explicit backend, bucket, and region settings for production. A checked-in
+  env template would list deploy inputs; a secret manager would supply JWT and
+  database secrets. An ECS task role or EKS pod identity would give the API
+  temporary credentials scoped to its bucket and note prefix. Engineers would
+  use AWS IAM Identity Center (AWS SSO) to deploy, not to pass their credentials
+  to the container. [Read the deployment plan](./knowledge-base/10-deployment-next-steps.md).
+- **Safe concurrent saves.** Enforce a unique, ordered revision per note and
+  define what happens when an edit races with another edit or a delete. Test
+  those cases separately from the parallel-read regressions already covered.
 - **Schema versioning for ClickHouse.** The app executes `api/db/schema.sql`
   idempotently at startup, which is fine for greenfield but doesn't manage schema
   *evolution*. A real project needs a versioned DDL strategy (numbered migration
   files + a schema_version tracker table), since `ALTER` on `ReplacingMergeTree`
   has real rules.
-- **Current-state materialized view.** `SELECT ... FINAL` re-deduplicates at
-  query time, which costs as history grows. We'd add a **materialized view** that
-  maintains a hot "latest revision per note" table, so live views never touch
-  `FINAL` and history queries stay the only deep scans.
-- **Retention (TTL).** An endless revision log grows forever. We'd add
-  `TTL`-style retention policy — e.g. keep every revision for 90 days, then the
-  latest N revisions — while the audit endpoint keeps working for the retained
-  window.
+- **Current-state read model.** Today, note listings select the latest
+  revision per note from the log. We'd test a separate current-state table fed
+  by a materialized view, so browsing needn't revisit every stored revision.
+  [ClickHouse scalability](./knowledge-base/06-clickhouse-scalability.md) explains
+  what to measure before switching reads.
+- **Retention and permanent purge.** Define how long history should stay
+  available, then implement cleanup for old ClickHouse revisions and MinIO
+  objects no retained revision references. Preserve the latest state or
+  deletion marker so cleanup can't resurrect a note, and document when
+  purged data also ages out of backups.
 - **Real token revocation / logout.** Stateless JWTs can't be revoked. We'd add a
   **short-lived access token + refresh token** pair, and/or a **denylist** (e.g. in
   Redis) checked at verification, so users can actually log out.

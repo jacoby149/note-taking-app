@@ -9,6 +9,8 @@ from datetime import datetime
 
 @dataclass
 class Team:
+    """A named workspace with an owner; its member list is tracked separately."""
+
     id: str
     name: str
     description: str

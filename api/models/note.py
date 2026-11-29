@@ -18,6 +18,8 @@ NOTE_DELETED = "deleted"
 
 @dataclass
 class NoteRevision:
+    """One saved version of a note, including deletion events kept for history."""
+
     id: str
     revision: int
     event: str  # NOTE_CREATED | NOTE_UPDATED | NOTE_DELETED
@@ -40,4 +42,5 @@ class NoteRevision:
 
     @property
     def is_deleted(self) -> bool:
+        """Tell live views whether this revision marks the note as deleted."""
         return self.event == NOTE_DELETED

@@ -24,6 +24,7 @@ _USER_COLUMNS = "id, email, password_hash, full_name, created_at"
 
 
 def _user_from_row(row: dict) -> User:
+    """Turn a database row into the account record used for authentication."""
     return User(
         id=row["id"],
         email=row["email"],
@@ -35,10 +36,12 @@ def _user_from_row(row: dict) -> User:
 
 # --- Passwords -------------------------------------------------------------- #
 def hash_password(password: str) -> str:
+    """Create a salted bcrypt hash so we never store the password itself."""
     return pwd_context.hash(password)
 
 
 def verify_password(plain: str, hashed: str) -> bool:
+    """Check a submitted password against the saved hash without decoding it."""
     return pwd_context.verify(plain, hashed)
 
 
