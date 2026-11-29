@@ -29,6 +29,7 @@ class NoteRevision:
     occurred_at: datetime  # when this revision happened
     actor_id: str | None = None
     base_revision: int | None = None
+    merge_revision: int | None = None
     created_by_name: str | None = None  # resolved for authorized history reads
     actor_name: str | None = None
 

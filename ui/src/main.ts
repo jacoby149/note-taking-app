@@ -16,12 +16,14 @@ import {
 import { runDemo } from './demo';
 import type { Choice } from './compare';
 import { icon } from './icons';
+import type { NoteImageAccess } from './note-markdown';
 
 // ---------------------------------------------------------------------------
 // State & helpers
 // ---------------------------------------------------------------------------
 
 let me: User | null = null;
+let documentDraft: { pending: () => boolean; canLeave: () => boolean; dispose: () => void } | undefined;
 
 const root = () => document.getElementById('app') as HTMLElement;
 
@@ -105,6 +107,7 @@ function parseRoute(): Route {
 }
 
 async function render(): Promise<void> {
+  documentDraft?.dispose();
   const app = root();
   app.innerHTML = '';
 
@@ -201,6 +204,7 @@ function renderAuth(app: HTMLElement): void {
 }
 
 function navigate(path: string): void {
+  if (documentDraft && !documentDraft.canLeave()) return;
   if (path !== window.location.pathname + window.location.search + window.location.hash) {
     window.history.pushState(null, '', path);
     window.scrollTo(0, 0);
@@ -263,6 +267,8 @@ function renderShell(app: HTMLElement, route: Route): void {
     </div>`;
 
   app.querySelector('#logout-btn')!.addEventListener('click', () => {
+    if (documentDraft && !documentDraft.canLeave()) return;
+    documentDraft?.dispose();
     clearToken();
     me = null;
     navigate('/notes');
@@ -460,8 +466,8 @@ async function viewNotes(container: HTMLElement): Promise<void> {
     }
   };
 
-  container.querySelector('#new-note')!.addEventListener('click', () => openNoteEditor(undefined, teams, refreshList));
-  container.querySelector('#compare-notes')!.addEventListener('click', () => void openNoteComparison(client, teamName));
+  container.querySelector('#new-note')!.addEventListener('click', () => openNewNote(container, teams));
+  container.querySelector('#compare-notes')!.addEventListener('click', () => void openNoteComparison(container, client, teamName));
   search.addEventListener('input', () => {
     updateUrl();
     window.clearTimeout(debounce);
@@ -507,7 +513,7 @@ async function viewNotes(container: HTMLElement): Promise<void> {
 // Compare two notes and compose a new one without modifying either original
 // ---------------------------------------------------------------------------
 
-async function openNoteComparison(client: ApiClient, teamName: (id: string | null) => string | null): Promise<void> {
+async function openNoteComparison(container: HTMLElement, client: ApiClient, teamName: (id: string | null) => string | null): Promise<void> {
   const dialog = showDialog(`
     <div class="modal compare-modal">
       <div class="compare-heading"><h3>Compare notes</h3><div class="row-gap">
@@ -519,12 +525,7 @@ async function openNoteComparison(client: ApiClient, teamName: (id: string | nul
   const workspace = dialog.querySelector<HTMLElement>('#compare-workspace')!;
   const close = dialog.querySelector<HTMLButtonElement>('#compare-close')!;
   const changeNotes = dialog.querySelector<HTMLButtonElement>('#change-compare-notes')!;
-  let editingDraft = false;
-  let saving = false;
-
-  const canClose = () => !saving && (!editingDraft || window.confirm('Discard this unsaved draft?'));
-  close.addEventListener('click', () => { if (canClose()) dialog.close(); });
-  dialog.addEventListener('cancel', (e) => { if (!canClose()) e.preventDefault(); });
+  close.addEventListener('click', () => dialog.close());
 
   let notes: Note[];
   let comparison: typeof import('./compare');
@@ -541,9 +542,10 @@ async function openNoteComparison(client: ApiClient, teamName: (id: string | nul
     workspace.innerHTML = '<p class="muted">You need at least two notes to compare.</p>';
     return;
   }
-  const { compareNotes, draftContent, renderCompareText } = comparison;
-
-  const options = notes.map((note, index) => `<option value="${index}">${esc(note.title)} · ${esc(teamName(note.team_id) ?? 'Personal')}</option>`).join('');
+  const sources = notes.map((note) => ({
+    ...note, label: `${note.title} · ${teamName(note.team_id) ?? 'Personal'}`, credit: `#${note.id.slice(0, 8)}`,
+  }));
+  const options = sources.map((source, index) => `<option value="${index}">${esc(source.label)}</option>`).join('');
   workspace.innerHTML = `
     <form id="compare-picker">
       <p class="muted">Pick a starting note and a second note to compare. Neither original will be changed.</p>
@@ -568,131 +570,99 @@ async function openNoteComparison(client: ApiClient, teamName: (id: string | nul
     setReviewing(false);
     firstSelect.focus();
   });
-  const updatePicker = () => {
+  picker.addEventListener('change', () => {
     for (const option of firstSelect.options) option.disabled = !!option.value && option.value === secondSelect.value;
     for (const option of secondSelect.options) option.disabled = !!option.value && option.value === firstSelect.value;
-    result.replaceChildren();
-  };
-  picker.addEventListener('change', updatePicker);
+  });
   picker.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!firstSelect.value || !secondSelect.value || firstSelect.value === secondSelect.value) return;
-    const first = notes[Number(firstSelect.value)];
-    const second = notes[Number(secondSelect.value)];
-    const { sections, coarse } = compareNotes(first.content, second.content);
-    const readChoice = (form: FormData, index: number): Choice => {
-      const keepFirst = form.get(`section-${index}-first`) === 'keep';
-      const keepSecond = form.get(`section-${index}-second`) === 'keep';
-      return keepFirst ? (keepSecond ? 'both' : 'first') : (keepSecond ? 'second' : 'neither');
-    };
-    const renderVariant = (lines: string[], start: number, side: 'first' | 'second', index: number, other: string[]) => {
-      if (!lines.length) return '';
-      const source = side === 'first' ? first : second;
-      const noteId = esc(source.id);
-      const sourceLine = lines.length === 1 ? `line ${start}` : `lines ${start}–${start + lines.length - 1}`;
-      const name = `section-${index}-${side}`;
-      const keep = side === 'first';
-      const noNewline = !lines[lines.length - 1].endsWith('\n') && other[other.length - 1]?.endsWith('\n');
-      return `<div class="compare-variant compare-${side}">
-        <div class="compare-variant-head">
-          <div id="${name}-source" class="compare-source"><strong>${esc(source.title)}</strong> · <span title="Note ID: ${noteId}">#${esc(source.id.slice(0, 8))}</span> · ${sourceLine}${noNewline ? ' · No final newline' : ''}</div>
-          <div class="compare-decision" role="group" aria-labelledby="${name}-source">
-            <label><input type="radio" name="${name}" value="keep" ${keep ? 'checked' : ''}><span>Keep</span></label>
-            <label><input type="radio" name="${name}" value="remove" ${keep ? '' : 'checked'}><span>Remove</span></label>
-          </div>
-        </div>
-        <div class="compare-text">${renderCompareText(lines)}</div>
-      </div>`;
-    };
+    const first = sources[Number(firstSelect.value)];
+    const second = sources[Number(secondSelect.value)];
     setReviewing(true);
-    result.innerHTML = `
-      <form id="compare-choices">
-        <div class="compare-document">
-          <h2 id="compare-differences" tabindex="-1">${esc(first.title)}</h2>
-          ${coarse ? '<p class="hint">Too many differences to compare line by line. Keep the passages you want, then edit the draft.</p>' : ''}
-          <div class="compare-body" role="region" aria-label="Note comparison">
-            ${sections.length ? sections.map((section, index) => section.kind === 'same'
-              ? `<div class="compare-text">${renderCompareText(section.lines)}</div>`
-              : `<div class="compare-change" data-section="${index}">
-                <div class="compare-text compare-change-preview" ${section.first.length ? '' : 'hidden'}>${section.first.length ? renderCompareText(section.first) : ''}</div>
-                <details>
-                  <summary>${!section.first.length ? 'Review addition' : !section.second.length ? 'Review removal' : 'Review change'}</summary>
-                  <div class="compare-alternatives">${renderVariant(section.first, section.firstLine, 'first', index, section.second)}${renderVariant(section.second, section.secondLine, 'second', index, section.first)}</div>
-                </details>
-              </div>`).join('')
-              : '<p class="muted">Both notes are empty.</p>'}
-          </div>
+    renderComparisonReview(result, comparison, first, second, 'note', (content) => {
+      dialog.close();
+      openNewNote(container, [], { title: first.title, alternateTitle: second.title, content });
+    });
+  });
+}
+
+type CompareSource = Pick<Note, 'title' | 'content'> & { credit: string };
+
+function renderComparisonReview(
+  result: HTMLElement,
+  { compareNotes, draftContent, renderCompareText }: typeof import('./compare'),
+  first: CompareSource,
+  second: CompareSource,
+  kind: 'note' | 'revision',
+  onDraft: (content: string) => void,
+): void {
+  const isRevision = kind === 'revision';
+  const { sections, coarse } = compareNotes(first.content, second.content);
+  const readChoice = (form: FormData, index: number): Choice => {
+    const keepFirst = form.get(`section-${index}-first`) === 'keep';
+    const keepSecond = form.get(`section-${index}-second`) === 'keep';
+    return keepFirst ? (keepSecond ? 'both' : 'first') : (keepSecond ? 'second' : 'neither');
+  };
+  const renderVariant = (lines: string[], start: number, side: 'first' | 'second', index: number, other: string[]) => {
+    if (!lines.length) return '';
+    const source = side === 'first' ? first : second;
+    const sourceLine = lines.length === 1 ? `line ${start}` : `lines ${start}–${start + lines.length - 1}`;
+    const name = `section-${index}-${side}`;
+    const keep = side === 'first';
+    const noNewline = !lines[lines.length - 1].endsWith('\n') && other[other.length - 1]?.endsWith('\n');
+    return `<div class="compare-variant compare-${side}">
+      <div class="compare-variant-head">
+        <div id="${name}-source" class="compare-source"><strong>${esc(source.title)}</strong> · ${esc(source.credit)} · ${sourceLine}${noNewline ? ' · No final newline' : ''}</div>
+        <div class="compare-decision" role="group" aria-labelledby="${name}-source">
+          <label><input type="radio" name="${name}" value="keep" ${keep ? 'checked' : ''}><span>Keep</span></label>
+          <label><input type="radio" name="${name}" value="remove" ${keep ? '' : 'checked'}><span>Remove</span></label>
         </div>
-        <div class="compare-footer"><button type="submit" class="btn btn-primary">Make draft</button></div>
-      </form>`;
-    result.querySelector<HTMLElement>('#compare-differences')!.focus();
-    const comparisonForm = result.querySelector<HTMLFormElement>('#compare-choices')!;
-    comparisonForm.addEventListener('change', (event) => {
-      const change = (event.target as HTMLElement).closest<HTMLElement>('.compare-change');
-      if (!change) return;
-      const index = Number(change.dataset.section);
-      const choice = readChoice(new FormData(comparisonForm), index);
-      const text = draftContent([sections[index]], new Map([[0, choice]]));
-      const preview = change.querySelector<HTMLElement>('.compare-change-preview')!;
-      preview.hidden = !text;
-      preview.innerHTML = text ? renderCompareText([text]) : '';
+      </div>
+      <div class="compare-text">${renderCompareText(lines)}</div>
+    </div>`;
+  };
+  result.innerHTML = `
+    <form id="compare-choices">
+      <div class="compare-document">
+        <h2 id="compare-differences" tabindex="-1">${isRevision ? `${esc(first.credit)} and ${esc(second.credit)}` : esc(first.title)}</h2>
+        ${coarse ? '<p class="hint">Too many differences to compare line by line. Keep the passages you want, then edit the draft.</p>' : ''}
+        <div class="compare-body" role="region" aria-label="${isRevision ? 'Revision' : 'Note'} comparison">
+          ${sections.length ? sections.map((section, index) => section.kind === 'same'
+            ? `<div class="compare-text">${renderCompareText(section.lines)}</div>`
+            : `<div class="compare-change" data-section="${index}">
+              <div class="compare-text compare-change-preview" ${section.first.length ? '' : 'hidden'}>${section.first.length ? renderCompareText(section.first) : ''}</div>
+              <details>
+                <summary>${!section.first.length ? 'Review addition' : !section.second.length ? 'Review removal' : 'Review change'}</summary>
+                <div class="compare-alternatives">${renderVariant(section.first, section.firstLine, 'first', index, section.second)}${renderVariant(section.second, section.secondLine, 'second', index, section.first)}</div>
+              </details>
+            </div>`).join('')
+            : `<p class="muted">Both ${kind}s are empty.</p>`}
+        </div>
+      </div>
+      <div class="compare-footer"><button type="submit" class="btn btn-primary">Make draft</button></div>
+    </form>`;
+  result.querySelector<HTMLElement>('#compare-differences')!.focus();
+  const comparisonForm = result.querySelector<HTMLFormElement>('#compare-choices')!;
+  comparisonForm.addEventListener('change', (event) => {
+    const change = (event.target as HTMLElement).closest<HTMLElement>('.compare-change');
+    if (!change) return;
+    const index = Number(change.dataset.section);
+    const choice = readChoice(new FormData(comparisonForm), index);
+    const text = draftContent([sections[index]], new Map([[0, choice]]));
+    const preview = change.querySelector<HTMLElement>('.compare-change-preview')!;
+    preview.hidden = !text;
+    preview.innerHTML = text ? renderCompareText([text]) : '';
+  });
+  comparisonForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget as HTMLFormElement);
+    const choices = new Map<number, Choice>();
+    sections.forEach((section, index) => {
+      if (section.kind !== 'change') return;
+      choices.set(index, readChoice(form, index));
     });
-    comparisonForm.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const form = new FormData(event.currentTarget as HTMLFormElement);
-      const choices = new Map<number, Choice>();
-      sections.forEach((section, index) => {
-        if (section.kind !== 'change') return;
-        choices.set(index, readChoice(form, index));
-      });
-      editingDraft = true;
-      setReviewing(false);
-      const mergedContent = draftContent(sections, choices);
-      workspace.innerHTML = `
-        <h3>Merged draft</h3>
-        <p class="muted">Make any final edits before saving. The new note is personal; the originals stay unchanged.</p>
-        ${mergedContent.includes('note-image:') ? '<p class="hint">Private images belong to their source notes. Remove their references before saving this draft, then upload any images you want to include.</p>' : ''}
-        <form id="merged-draft">
-          <label>Title <input name="title" type="text" required maxlength="255" /></label>
-          ${first.title === second.title ? '' : '<button type="button" class="btn btn-ghost btn-sm" id="use-second-title">Use second note’s title</button>'}
-          <label>Content <textarea name="content" rows="12"></textarea></label>
-          <div class="form-error" role="alert"></div>
-          <button type="submit" class="btn btn-primary">Save as new note</button>
-        </form>`;
-      const draft = workspace.querySelector<HTMLFormElement>('#merged-draft')!;
-      const title = draft.querySelector<HTMLInputElement>('input')!;
-      const content = draft.querySelector<HTMLTextAreaElement>('textarea')!;
-      const submit = draft.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-      const useSecondTitle = draft.querySelector<HTMLButtonElement>('#use-second-title');
-      const error = draft.querySelector<HTMLElement>('.form-error')!;
-      title.value = first.title;
-      useSecondTitle?.addEventListener('click', () => { title.value = second.title; title.focus(); });
-      content.value = mergedContent;
-      title.focus();
-      draft.addEventListener('submit', async (ev) => {
-        ev.preventDefault();
-        if (saving) return;
-        if (!title.value.trim()) {
-          error.textContent = 'Enter a title for the new note.';
-          title.focus();
-          return;
-        }
-        saving = close.disabled = submit.disabled = title.readOnly = content.readOnly = true;
-        if (useSecondTitle) useSecondTitle.disabled = true;
-        error.textContent = '';
-        try {
-          const note = await client.createNote(title.value.trim(), content.value);
-          dialog.close();
-          toast('New note saved. Both originals are unchanged.', 'ok');
-          navigate(`/notes/${encodeURIComponent(note.id)}`);
-        } catch (err) {
-          error.textContent = apiErr(err);
-        } finally {
-          saving = close.disabled = submit.disabled = title.readOnly = content.readOnly = false;
-          if (useSecondTitle) useSecondTitle.disabled = false;
-        }
-      });
-    });
+    onDraft(draftContent(sections, choices));
   });
 }
 
@@ -737,9 +707,18 @@ async function viewNoteDetail(container: HTMLElement, id: string, reopenHistory?
           </div>
           ${deleted ? '<p class="note-deleted">This note was deleted. You can still read its saved versions.</p>' : ''}
           <div class="note-body note-markdown" id="snapshot-body"></div>
+          <div id="document-workspace" hidden></div>
         </article>
         <aside class="panel history-panel" id="note-history" aria-labelledby="history-heading" hidden>
           <div class="history-heading"><h2 id="history-heading" tabindex="-1">Revision history</h2><span class="badge">${history.length}</span></div>
+          ${!deleted && history.length > 1 ? `<button id="merge-revisions" class="btn btn-ghost" type="button">${icon('branch')} Merge revisions</button>` : ''}
+          <div class="history-merge-picker" hidden>
+            <p class="muted" id="merge-pick-status" aria-live="polite"></p>
+            <div class="row-gap">
+              <button type="button" class="btn btn-primary btn-sm" id="review-merge" disabled>Review merge</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="cancel-merge-pick">Cancel</button>
+            </div>
+          </div>
           <ol class="timeline" id="timeline"></ol>
         </aside>
       </div>
@@ -748,38 +727,125 @@ async function viewNoteDetail(container: HTMLElement, id: string, reopenHistory?
   const timeline = container.querySelector<HTMLElement>('#timeline')!;
   const revisions = [...history].reverse();
   timeline.innerHTML = revisions.map((rev, index) => timelineItem(rev, index === 0)).join('');
-  const revisionButtons = [...timeline.querySelectorAll<HTMLButtonElement>('button')];
+  const revisionButtons = [...timeline.querySelectorAll<HTMLButtonElement>('.tl-content')];
+  const revisionBadges = revisionButtons.map((button) => button.querySelector<HTMLElement>('.tl-merge-role')!);
   const latestButton = container.querySelector<HTMLButtonElement>('#latest-revision')!;
   const snapshotTitle = container.querySelector<HTMLElement>('#snapshot-title')!;
   const snapshotBody = container.querySelector<HTMLElement>('#snapshot-body')!;
   const historyPanel = container.querySelector<HTMLElement>('#note-history')!;
   const historyToggle = container.querySelector<HTMLButtonElement>('#toggle-history')!;
   const editBtn = container.querySelector<HTMLButtonElement>('#edit-note');
+  const mergeBtn = container.querySelector<HTMLButtonElement>('#merge-revisions');
+  const mergePicker = container.querySelector<HTMLElement>('.history-merge-picker')!;
+  const mergeStatus = container.querySelector<HTMLElement>('#merge-pick-status')!;
+  const reviewMerge = container.querySelector<HTMLButtonElement>('#review-merge')!;
   const more = container.querySelector<HTMLDetailsElement>('#note-more');
+  const workspace = container.querySelector<HTMLElement>('#document-workspace')!;
+  const snapshotLabel = container.querySelector<HTMLElement>('#snapshot-label')!;
   const stacked = window.matchMedia('(max-width: 1080px)');
   let selected = 0;
+  let mode: 'read' | 'pick' | 'review' | 'edit' = 'read';
+  const mergePicks: number[] = [];
+  let cleanupEditor: (() => void) | undefined;
   function setHistoryOpen(open: boolean): void {
     historyPanel.hidden = !open;
     historyToggle.setAttribute('aria-expanded', String(open));
   }
 
-  function selectRevision(index: number): void {
-    selected = index;
-    const rev = revisions[index];
-    revisionButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
-    container.querySelector('#snapshot-label')!.textContent = [
-      `Revision ${rev.revision}${index ? '' : ' (latest)'}`,
+  function showSnapshotLabel(): void {
+    const rev = revisions[selected];
+    snapshotLabel.textContent = [
+      `Revision ${rev.revision}${selected ? '' : ' (latest)'}`,
       revisionCredit(rev),
       revisionBase(rev),
     ].filter(Boolean).join(' · ');
+  }
+
+  function selectRevision(index: number): void {
+    selected = index;
+    const rev = revisions[index];
+    showSnapshotLabel();
     snapshotTitle.textContent = rev.title;
     renderNoteMarkdown(snapshotBody, rev.content, { noteId: rev.id, client });
-    latestButton.hidden = index === 0;
     if (editBtn) editBtn.innerHTML = `${icon('edit')} ${index ? 'Edit this revision' : 'Edit'}`;
-    if (more) {
-      more.open = false;
-      more.hidden = index !== 0;
+    setMode('read');
+  }
+
+  function syncRevisionCards(): void {
+    revisionButtons.forEach((button, index) => {
+      const pick = mergePicks.indexOf(index);
+      button.disabled = mode === 'review' || mode === 'edit';
+      const comparing = mode === 'pick' || mergePicks.length > 0;
+      button.setAttribute('aria-pressed', String(comparing ? pick !== -1 : index === selected));
+      const role = pick === 0 ? 'Base' : pick === 1 ? 'Second' : '';
+      if (role) button.dataset.mergeRole = role.toLowerCase();
+      else delete button.dataset.mergeRole;
+      revisionBadges[index].textContent = role;
+    });
+    reviewMerge.disabled = mergePicks.length !== 2;
+    if (mode === 'pick') {
+      mergeStatus.textContent = ['Select a revision to use as the base.', 'Select a second revision to compare.', 'Select again to remove, or pick a different second revision.'][mergePicks.length];
     }
+  }
+
+  function setMode(next: typeof mode): void {
+    mode = next;
+    const picking = mode === 'pick';
+    const reading = mode === 'read';
+    workspace.hidden = reading || picking;
+    snapshotBody.hidden = !workspace.hidden;
+    latestButton.hidden = !reading || selected === 0;
+    historyToggle.disabled = picking;
+    mergePicker.hidden = !picking;
+    historyPanel.classList.toggle('is-picking-merge', picking);
+    if (editBtn) editBtn.disabled = !reading;
+    if (mergeBtn) {
+      mergeBtn.hidden = picking;
+      mergeBtn.disabled = !reading;
+    }
+    if (more) {
+      more.hidden = !reading || selected !== 0;
+      more.open = false;
+    }
+    syncRevisionCards();
+  }
+
+  function endWork(trigger: HTMLElement): void {
+    cleanupEditor?.();
+    cleanupEditor = undefined;
+    workspace.replaceChildren();
+    mergePicks.length = 0;
+    selectRevision(selected);
+    (trigger === mergeBtn && historyPanel.hidden ? snapshotTitle : trigger).focus();
+  }
+
+  function editDocument(base: NoteRevision, trigger: HTMLElement, merge?: { other: NoteRevision; content: string }): void {
+    setMode('edit');
+    snapshotLabel.textContent = merge ? `Merging revisions ${base.revision} and ${merge.other.revision}` : `Editing revision ${base.revision}`;
+    cleanupEditor = mountDocumentEditor(snapshotTitle, workspace, {
+      title: base.title,
+      content: merge?.content ?? base.content,
+      alternateTitle: merge?.other.title,
+      imageAccess: { noteId: id, client },
+      hint: merge || selected !== 0 ? 'Saving creates a new latest revision. Earlier versions stay in History.' : undefined,
+      saveLabel: merge ? 'Save merged revision' : 'Save revision',
+      onCancel: () => endWork(trigger),
+      onSave: async (title, content) => {
+        await client.updateNote(id, {
+          title, content, base_revision: base.revision,
+          ...(merge ? { merge_revision: merge.other.revision } : {}),
+        });
+      },
+      onSaved: async () => {
+        toast(merge ? 'Merged revision saved.' : 'Revision saved.', 'ok');
+        try {
+          await viewNoteDetail(container, id, !historyPanel.hidden);
+        } catch (e) {
+          endWork(trigger);
+          toast(`Saved, but couldn’t reload History: ${apiErr(e)}`);
+        }
+      },
+    });
   }
   historyToggle.addEventListener('click', () => {
     const opening = historyPanel.hidden;
@@ -787,6 +853,14 @@ async function viewNoteDetail(container: HTMLElement, id: string, reopenHistory?
     if (opening && stacked.matches) historyPanel.querySelector<HTMLElement>('h2')!.focus();
   });
   revisionButtons.forEach((button, index) => button.addEventListener('click', () => {
+    if (mode === 'pick') {
+      const position = mergePicks.indexOf(index);
+      if (position !== -1) mergePicks.splice(position, 1);
+      else if (mergePicks.length < 2) mergePicks.push(index);
+      else mergePicks[1] = index;
+      syncRevisionCards();
+      return;
+    }
     selectRevision(index);
     if (stacked.matches) snapshotTitle.focus();
   }));
@@ -801,9 +875,45 @@ async function viewNoteDetail(container: HTMLElement, id: string, reopenHistory?
   }
 
   editBtn?.addEventListener('click', () => {
-    const wasHistoryOpen = !historyPanel.hidden;
-    const refresh = () => void viewNoteDetail(container, id, wasHistoryOpen).catch((e) => toast(apiErr(e)));
-    openNoteEditor(revisions[selected], teams, refresh, selected !== 0);
+    editDocument(revisions[selected], editBtn);
+  });
+  function pickMergePair(): void {
+    workspace.replaceChildren();
+    showSnapshotLabel();
+    setHistoryOpen(true);
+    setMode('pick');
+    revisionButtons[mergePicks[0] ?? selected].focus();
+  }
+  mergeBtn?.addEventListener('click', pickMergePair);
+  container.querySelector('#cancel-merge-pick')!.addEventListener('click', () => { if (mergeBtn) endWork(mergeBtn); });
+  reviewMerge.addEventListener('click', async () => {
+    if (!mergeBtn || mode !== 'pick' || mergePicks.length !== 2) return;
+    const [first, second] = mergePicks.map((index) => revisions[index]);
+    setMode('review');
+    snapshotLabel.textContent = 'Merge revisions';
+    workspace.innerHTML = `
+      <div class="row-gap document-merge-actions">
+        <button type="button" class="btn btn-ghost" id="change-revision-pair">Change revisions</button>
+        <button type="button" class="btn btn-ghost" id="cancel-merge">Cancel</button>
+      </div>
+      <div id="revision-comparison" aria-busy="true"><p class="muted">Loading comparison…</p></div>`;
+    const compareHost = workspace.querySelector<HTMLElement>('#revision-comparison')!;
+    workspace.querySelector('#change-revision-pair')!.addEventListener('click', pickMergePair);
+    workspace.querySelector('#cancel-merge')!.addEventListener('click', () => endWork(mergeBtn));
+    try {
+      const comparison = await import('./compare');
+      if (!compareHost.isConnected) return;
+      renderComparisonReview(
+        compareHost, comparison,
+        { ...first, credit: `Revision ${first.revision}` },
+        { ...second, credit: `Revision ${second.revision}` },
+        'revision', (content) => editDocument(first, mergeBtn, { other: second, content }),
+      );
+    } catch (e) {
+      compareHost.textContent = apiErr(e);
+    } finally {
+      compareHost.removeAttribute('aria-busy');
+    }
   });
   const deleteBtn = container.querySelector('#delete-note');
   deleteBtn?.addEventListener('click', async () => {
@@ -828,6 +938,9 @@ function revisionCredit(rev: NoteRevision): string {
 
 function revisionBase(rev: NoteRevision): string {
   if (rev.event !== 'updated') return '';
+  if (rev.base_revision != null && rev.merge_revision != null) {
+    return `Merged revisions ${rev.base_revision} and ${rev.merge_revision}`;
+  }
   return rev.base_revision == null ? 'Starting revision not recorded' : `Based on revision ${rev.base_revision}`;
 }
 
@@ -841,7 +954,7 @@ function timelineItem(rev: NoteRevision, latest: boolean): string {
         <span class="tl-line"></span>
       </div>
       <button class="tl-content" type="button" aria-pressed="${latest}">
-        <span class="tl-head"><strong>Revision ${rev.revision}</strong>${latest ? '<span class="badge">Latest</span>' : ''}</span>
+        <span class="tl-head"><strong>Revision ${rev.revision}</strong><span class="tl-badges">${latest ? '<span class="badge">Latest</span>' : ''}<span class="badge tl-merge-role"></span></span></span>
         <span class="tl-credit">${esc(revisionCredit(rev))}</span>
         ${base ? `<span class="tl-time">${base}</span>` : ''}
         <span class="tl-time">${fmt(rev.occurred_at)}</span>
@@ -853,125 +966,206 @@ function timelineItem(rev: NoteRevision, latest: boolean): string {
 // Note editor (create / update)
 // ---------------------------------------------------------------------------
 
-function openNoteEditor(
-  note: NoteRevision | undefined,
+function openNewNote(
+  container: HTMLElement,
   teams: Team[],
-  onDone: () => void,
-  historical = false,
+  draft?: { title: string; content: string; alternateTitle: string },
+  teamId = '',
 ): void {
-  const heading = note ? `Edit from revision ${note.revision}` : 'New note';
-  const overlay = showDialog(`
-    <div class="modal">
-      <h3>${heading}</h3>
-      ${historical ? '<p class="hint">Saving makes this the latest version. The intervening revisions stay in History.</p>' : ''}
-      <form id="note-form">
-        <label>Title
-          <input id="n-title" type="text" required maxlength="255" value="${note ? esc(note.title) : ''}" />
-        </label>
-        ${note ? '' : `<label>Team
-          <select id="n-team">
-            <option value="">Personal (only you can see it)</option>
-            ${teams
-              .map((t) => `<option value="${t.id}">${esc(t.name)}</option>`)
-              .join('')}
-          </select>
-        </label>`}
-        <label>Content
-          <textarea id="n-content" rows="8">${note ? esc(note.content) : ''}</textarea>
-        </label>
-        <p class="hint">Supports Markdown, fenced Mermaid diagrams, and images.</p>
-        ${note ? `<div class="editor-attachments">
-          <input id="note-image-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
-          <button id="note-image-upload" type="button" class="btn btn-ghost btn-sm">${icon('plus')} Upload image</button>
-          <span id="note-image-status" class="muted" role="status"></span>
-        </div>` : '<p class="hint">Save this note first to upload a private image.</p>'}
-        <details class="editor-preview"><summary>Preview Markdown</summary><div class="note-markdown"></div></details>
-        <div id="n-error" class="form-error"></div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-ghost" id="n-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary">${note ? 'Save revision' : 'Create note'}</button>
-        </div>
-      </form>
-    </div>`, heading);
-
-  const form = overlay.querySelector<HTMLFormElement>('#note-form')!;
-  const contentInput = form.querySelector<HTMLTextAreaElement>('#n-content')!;
-  const preview = form.querySelector<HTMLDetailsElement>('.editor-preview')!;
-  const previewBody = preview.querySelector<HTMLElement>('.note-markdown')!;
-  let previewTimer: number | undefined;
-  let previewed: string | undefined;
-  const refreshPreview = async () => {
-    if (!preview.open || !overlay.open) return;
-    try {
-      const { renderNoteMarkdown } = await import('./note-markdown');
-      if (!preview.open || !overlay.open || previewed === contentInput.value) return;
-      previewed = contentInput.value;
-      renderNoteMarkdown(previewBody, previewed, note ? { noteId: note.id, client: currentClient() } : undefined);
-    } catch {
-      previewBody.textContent = 'Couldn’t load Markdown preview.';
-    }
-  };
-  preview.addEventListener('toggle', () => void refreshPreview());
-  contentInput.addEventListener('input', () => {
-    window.clearTimeout(previewTimer);
-    if (preview.open) previewTimer = window.setTimeout(() => void refreshPreview(), 350);
+  container.innerHTML = `
+    <div class="note-detail">
+      <article class="reader" aria-label="${draft ? 'Merged draft' : 'New note'}">
+        <header class="note-header">
+          <p class="eyebrow">${draft ? 'Merged draft · Personal note' : 'New note'}</p>
+          <h1 id="draft-title"></h1>
+        </header>
+        ${draft ? '<div class="reader-meta">The original notes won’t change.</div>' : ''}
+        <div id="draft-body"></div>
+      </article>
+    </div>`;
+  const client = currentClient();
+  window.scrollTo(0, 0);
+  mountDocumentEditor(container.querySelector('#draft-title')!, container.querySelector('#draft-body')!, {
+    title: draft?.title ?? '', content: draft?.content ?? '', alternateTitle: draft?.alternateTitle,
+    hint: draft ? (draft.content.includes('note-image:') ? 'Remove private images from other notes before saving this draft.' : undefined) : 'Save this note first to upload a private image.',
+    sharing: draft ? undefined : { teams, teamId },
+    saveLabel: draft ? 'Save as new note' : 'Create note',
+    onCancel: () => void render(),
+    onSave: (title, content, team) => client.createNote(title, content, team),
+    onSaved: (note) => {
+      toast(draft ? 'New note saved. Both originals are unchanged.' : 'Note created.', 'ok');
+      navigate(`/notes/${encodeURIComponent(note.id)}`);
+    },
   });
-  overlay.addEventListener('close', () => window.clearTimeout(previewTimer));
-  overlay.querySelector('#n-cancel')!.addEventListener('click', () => overlay.close());
+}
 
-  if (note) {
-    const fileInput = form.querySelector<HTMLInputElement>('#note-image-file')!;
-    const upload = form.querySelector<HTMLButtonElement>('#note-image-upload')!;
-    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    const status = form.querySelector<HTMLElement>('#note-image-status')!;
+function mountDocumentEditor<T>(
+  heading: HTMLElement,
+  workspace: HTMLElement,
+  options: {
+    title: string; content: string; alternateTitle?: string; hint?: string;
+    imageAccess?: NoteImageAccess;
+    sharing?: { teams: Team[]; teamId: string }; saveLabel: string;
+    onCancel: () => void;
+    onSave: (title: string, content: string, teamId: string | null) => Promise<T>;
+    onSaved: (result: T) => void | Promise<void>;
+  },
+): () => void {
+  heading.hidden = true;
+  const title = document.createElement('input');
+  title.id = 'document-title';
+  title.className = 'document-title';
+  title.type = 'text';
+  title.required = true;
+  title.maxLength = 255;
+  title.placeholder = 'Note title';
+  title.setAttribute('aria-label', 'Title');
+  title.setAttribute('form', 'document-editor');
+  title.value = options.title;
+  heading.after(title);
+
+  workspace.innerHTML = `
+    <form id="document-editor" class="document-editor" aria-label="Note editor">
+      ${options.alternateTitle !== undefined && options.alternateTitle !== options.title ? '<button type="button" class="btn btn-ghost btn-sm" id="use-second-title">Use second title</button>' : ''}
+      <div class="document-editor-tools">
+        <div class="document-formatting" role="group" aria-label="Text formatting"></div>
+        ${options.imageAccess ? `<div class="editor-attachments">
+          <input id="note-image-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          <button id="note-image-upload" type="button" class="btn btn-ghost btn-sm" disabled>${icon('plus')} Upload image</button>
+          <span id="note-image-status" class="muted" role="status"></span>
+        </div>` : ''}
+        ${options.hint ? `<span class="hint">${esc(options.hint)}</span>` : ''}
+      </div>
+      <div class="note-body note-markdown document-content"><p class="muted" role="status">Loading editor…</p></div>
+      <div class="form-error" role="alert"></div>
+      <div class="document-editor-actions row-gap">
+        ${options.sharing ? `<label class="document-sharing">Share with <select name="team">
+          <option value="">Personal (only you can see it)</option>
+          ${options.sharing.teams.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}
+        </select></label>` : ''}
+        <div class="document-save-actions row-gap">
+          <button type="button" class="btn btn-ghost" id="document-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" disabled>${options.saveLabel}</button>
+        </div>
+      </div>
+    </form>`;
+
+  const form = workspace.querySelector<HTMLFormElement>('form')!;
+  const content = form.querySelector<HTMLElement>('.document-content')!;
+  const toolbar = form.querySelector<HTMLElement>('.document-formatting')!;
+  const team = form.querySelector<HTMLSelectElement>('select');
+  const otherTitle = form.querySelector<HTMLButtonElement>('#use-second-title');
+  const cancel = form.querySelector<HTMLButtonElement>('#document-cancel')!;
+  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const error = form.querySelector<HTMLElement>('.form-error')!;
+  const fileInput = form.querySelector<HTMLInputElement>('#note-image-file');
+  const upload = form.querySelector<HTMLButtonElement>('#note-image-upload');
+  const imageStatus = form.querySelector<HTMLElement>('#note-image-status');
+  if (team) team.value = options.sharing?.teamId ?? '';
+  const initialTeam = team?.value;
+  let editor: ReturnType<typeof import('./rich-note-editor')['mountRichNoteEditor']> | undefined;
+  let saving = false;
+  let uploading = false;
+  let disposed = false;
+  const dirty = () => title.value !== options.title || editor?.isDirty() || team?.value !== initialTeam;
+  const session = {
+    pending: () => form.isConnected && (saving || uploading || dirty()),
+    canLeave: () => !form.isConnected || (!saving && !uploading && (!dirty() || window.confirm('Discard your unsaved changes?'))),
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      clearDraft();
+      editor?.destroy();
+      title.remove();
+      heading.hidden = false;
+    },
+  };
+  documentDraft = session;
+  const clearDraft = () => { if (documentDraft === session) documentDraft = undefined; };
+
+  if (!options.title) title.focus();
+  const previouslyFocused = document.activeElement;
+  void import('./rich-note-editor').then(({ mountRichNoteEditor }) => {
+    if (disposed || !form.isConnected) return;
+    content.replaceChildren();
+    editor = mountRichNoteEditor(content, toolbar, options.content, options.imageAccess);
+    submit.disabled = false;
+    if (upload) upload.disabled = false;
+    if (options.title && document.activeElement === previouslyFocused) editor.focus();
+  }).catch(() => {
+    if (!disposed) content.textContent = 'Couldn’t load the editor. Cancel and try again.';
+  });
+
+  cancel.addEventListener('click', () => {
+    if (!session.canLeave()) return;
+    session.dispose();
+    options.onCancel();
+  });
+  otherTitle?.addEventListener('click', () => {
+    title.value = options.alternateTitle!;
+    title.focus();
+  });
+
+  const imageAccess = options.imageAccess;
+  if (imageAccess && fileInput && upload && imageStatus) {
     upload.addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', async () => {
       const file = fileInput.files?.[0];
       fileInput.value = '';
-      if (!file) return;
+      if (!editor || !file || saving || uploading) return;
       if (file.size > 8 * 1024 * 1024) {
-        status.textContent = 'Choose an image under 8 MiB.';
+        imageStatus.textContent = 'Choose an image under 8 MiB.';
         return;
       }
-      upload.disabled = submit.disabled = true;
-      status.textContent = 'Uploading image…';
+      uploading = upload.disabled = submit.disabled = cancel.disabled = true;
+      imageStatus.textContent = 'Uploading image…';
       try {
-        const { reference } = await currentClient().uploadNoteImage(note.id, file);
-        if (!overlay.open) return;
-        const alt = file.name.replace(/\.[^.]+$/, '').replace(/[\\\[\]\r\n]/g, ' ').trim() || 'Attached image';
-        const end = contentInput.value.length;
-        const before = !end || contentInput.value.endsWith('\n\n') ? '' : contentInput.value.endsWith('\n') ? '\n' : '\n\n';
-        contentInput.setRangeText(`${before}![${alt}](${reference})\n\n`, end, end, 'end');
-        status.textContent = 'Image added. Save the note to keep it in this revision.';
-        contentInput.focus();
-        void refreshPreview();
-      } catch (e) {
-        status.textContent = apiErr(e);
+        const { reference } = await imageAccess.client.uploadNoteImage(imageAccess.noteId, file);
+        if (disposed || !form.isConnected) return;
+        const alt = file.name.replace(/\.[^.]+$/, '').replace(/[\r\n]/g, ' ').trim() || 'Attached image';
+        editor.insertAttachment(reference, alt);
+        imageStatus.textContent = 'Image added. Save the note to keep it in this revision.';
+      } catch (err) {
+        imageStatus.textContent = apiErr(err);
       } finally {
-        upload.disabled = submit.disabled = false;
+        uploading = upload.disabled = submit.disabled = cancel.disabled = false;
       }
     });
   }
-
+  const lock = (value: boolean) => {
+    saving = title.readOnly = submit.disabled = cancel.disabled = value;
+    editor?.setLocked(value);
+    if (team) team.disabled = value;
+    if (otherTitle) otherTitle.disabled = value;
+    if (upload) upload.disabled = value;
+  };
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const title = overlay.querySelector<HTMLInputElement>('#n-title')!.value.trim();
-    const content = contentInput.value;
-    const teamId = overlay.querySelector<HTMLSelectElement>('#n-team')?.value || null;
+    if (saving || uploading || !editor) return;
+    const cleanTitle = title.value.trim();
+    if (!cleanTitle) {
+      error.textContent = 'Enter a title for the note.';
+      title.focus();
+      return;
+    }
+    error.textContent = '';
+    lock(true);
+    let result: T;
     try {
-      if (note) {
-        await currentClient().updateNote(note.id, { title, content, base_revision: note.revision });
-        toast('Note saved', 'ok');
-      } else {
-        await currentClient().createNote(title, content, teamId);
-        toast('Note created.', 'ok');
-      }
-      overlay.close();
-      onDone();
+      result = await options.onSave(cleanTitle, editor.getMarkdown(), team?.value || null);
     } catch (err) {
-      overlay.querySelector('#n-error')!.textContent = apiErr(err);
+      error.textContent = apiErr(err);
+      lock(false);
+      return;
+    }
+    clearDraft();
+    try {
+      if (form.isConnected) await options.onSaved(result);
+    } finally {
+      session.dispose();
     }
   });
+  return session.dispose;
 }
 
 // ---------------------------------------------------------------------------
@@ -1178,7 +1372,7 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
   }
 
   container.querySelector('#team-new-note')!.addEventListener('click', () => {
-    openNoteEditor(undefined, [team], () => void render());
+    openNewNote(container, [team], undefined, team.id);
   });
 }
 
@@ -1276,4 +1470,10 @@ root().addEventListener('click', (event) => {
   navigate(url.pathname + url.search);
 });
 window.addEventListener('popstate', () => void render());
+window.addEventListener('beforeunload', (event) => {
+  if (documentDraft?.pending()) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
 void render();

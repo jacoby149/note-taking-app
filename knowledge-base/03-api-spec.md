@@ -210,7 +210,8 @@ for deleted notes too** (live views 404, but the history is the point).
   "created_by_name": "Alice Author",
   "actor_id": "4a5b6c7d-…",
   "actor_name": "Ben Editor",
-  "base_revision": 1
+  "base_revision": 1,
+  "merge_revision": null
 }
 ```
 
@@ -218,16 +219,19 @@ for deleted notes too** (live views 404, but the history is the point).
 revision. Only authorized note readers see the names, including names of former
 members who contributed to the note. Legacy edits and deletions may have no
 recorded actor. `base_revision` is `null` for creations, deletions, and legacy
-edits without a recorded base.
+edits without a recorded base. `merge_revision` is the second source for a
+merged edit, or `null` otherwise.
 
 ### `PUT /api/v1/notes/{note_id}` 🔒 — update a note
 
-**Body** — any subset of `{ "title": ..., "content": ..., "base_revision": ... }`.
+**Body** — `title`, `content`, `base_revision`, and `merge_revision` are optional.
 The base defaults to the latest revision. Omitted title and content fields
 come from the base. The update appends a new latest revision without changing
-any previous snapshots or the note's team.
+any previous snapshots or the note's team. To record a merge, supply the
+resulting `content` and both source numbers (`base_revision`,
+`merge_revision`). They must be distinct saved versions of this note.
 **Response `200`** — the updated `NoteOut`.
-**Errors:** `400` base revision not found on this note · `403` no access ·
+**Errors:** `400` invalid source revision or incomplete merge · `403` no access ·
 `404` note missing or deleted · `422` invalid request body.
 
 ### `DELETE /api/v1/notes/{note_id}` 🔒 — delete a note

@@ -283,10 +283,35 @@ def test_team_revision_history_records_editor_and_selected_base(client):
     assert rows[5]["event"] == "deleted"
 
 
+def test_merge_records_both_historical_sources_without_changing_snapshots(client):
+    author = _register(client, "a@b.com")
+    note = client.post("/api/v1/notes", json={"title": "First", "content": "A"}, headers=author).json()
+    url = f"/api/v1/notes/{note['id']}"
+    assert client.put(url, json={"content": "B"}, headers=author).status_code == 200
+    assert client.put(url, json={"content": "C"}, headers=author).status_code == 200
+
+    for fields in (
+        {"merge_revision": 1, "content": "A+B"},
+        {"base_revision": 1, "merge_revision": 1, "content": "A+B"},
+        {"base_revision": 1, "merge_revision": 99, "content": "A+B"},
+        {"base_revision": 99, "merge_revision": 1, "content": "A+B"},
+        {"base_revision": 1, "merge_revision": 2},
+    ):
+        assert client.put(url, json=fields, headers=author).status_code == 400
+
+    merged = client.put(url, json={"base_revision": 1, "merge_revision": 2, "content": "A+B"}, headers=author)
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["id"] == note["id"]
+    rows = client.get(f"{url}/history", headers=author).json()
+    assert [row["content"] for row in rows] == ["A", "B", "C", "A+B"]
+    assert [row["merge_revision"] for row in rows] == [None, None, None, 2]
+    assert rows[-1]["base_revision"] == 1
+
+
 def test_legacy_history_does_not_guess_update_actor_or_base(client, _ch):
     author = _register(client, "a@b.com", "Alice Author")
     note = client.post("/api/v1/notes", json={"title": "First"}, headers=author).json()
-    _ch.command("ALTER TABLE notes DROP COLUMN actor_id, DROP COLUMN base_revision")
+    _ch.command("ALTER TABLE notes DROP COLUMN actor_id, DROP COLUMN base_revision, DROP COLUMN merge_revision")
     _ch.command(
         "INSERT INTO notes SELECT note_id, 2, 'updated', 'Legacy edit', content, "
         "team_id, created_by, created_at, occurred_at FROM notes"
@@ -301,3 +326,4 @@ def test_legacy_history_does_not_guess_update_actor_or_base(client, _ch):
     assert created["actor_id"] == note["created_by"]
     assert updated["created_by_name"] == "Alice Author"
     assert updated["actor_name"] is updated["actor_id"] is updated["base_revision"] is None
+    assert updated["merge_revision"] is None

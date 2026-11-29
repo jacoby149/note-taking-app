@@ -6,9 +6,13 @@ on narrow screens. Each entry shows who made the revision and, for an edit,
 which revision it started from when that information was recorded.
 
 Select an older revision to read it. **Back to latest** returns to the current
-version without writing anything. On a live note, **Edit this revision**
-starts from the selected snapshot. Saving creates a new latest revision and
-keeps all other revisions. Deleted notes are read-only, including in the demo.
+version without writing anything. **Edit** and **Edit this revision** turn the
+title and body into editable fields in the same document, not a dialog.
+In **History → Merge revisions**, select two cards directly in the timeline.
+The first is the base. Open **Review merge** to choose which passages to keep,
+then finish the draft in the document. Saving
+appends a new latest revision and records both sources in History. Deleted
+notes are read-only, including in the demo.
 
 In the Library, use **Filter by team** to see notes from any of the checked
 teams. Each selection appears beside **Notes** as a removable chip. Clear the
@@ -31,11 +35,14 @@ remembers the selected layout.
 Use **Compare notes** to pick two different notes. Read the draft as formatted
 Markdown, with alternatives tucked behind **Review change** controls. Expand a
 passage to keep or remove each version independently. The collapsed passage
-reflects those choices. **Make draft** opens the result as editable text.
+reflects those choices. **Make draft** opens the result in the document editor.
 **Save as new note** creates a personal note; it never updates either source.
 
-The note reader and editor preview render Markdown headings, lists, quotes,
-tables, code and links. Use a fenced `mermaid` block for a diagram. Broken
+The document editor shows formatting as you type, with no preview mode. Use
+the toolbar for bold, italic, headings, lists, quotes, and code. The note is
+still saved as Markdown. For a new note, **Share with** sits below the body,
+beside **Create note**. The reader and editor display tables and links. Paste
+a fenced `mermaid` block to edit its source alongside the live diagram. Broken
 diagrams still show their source. Standard `![description](https://…)` images
 are loaded only when the reader clicks to load them, and no referrer is sent to
 the host. Use those Markdown images instead of embedding an image inside a

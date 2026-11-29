@@ -72,6 +72,7 @@ ORDER BY (note_id, revision);
 -- Old revisions did not record an editor or base. Don't backfill guesses.
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS actor_id Nullable(String);
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS base_revision Nullable(Int64);
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS merge_revision Nullable(Int64);
 
 -- Add the index at startup on both new and existing databases. Old parts can
 -- still be searched before operators run MATERIALIZE INDEX (see README.md).

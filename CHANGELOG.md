@@ -9,6 +9,9 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
 ## [Unreleased] · Nothing Notes branding
 
 ### Added
+- **Merge revisions** in a live note’s History: select two timeline cards,
+  review their differences in the document, and save a new revision that
+  records both sources without changing prior versions.
 - Private MinIO image uploads for saved notes. Note-scoped references cannot be
   reused in another note. Short-lived, viewer-bound image URLs require login
   and recheck current note permissions when used.
@@ -17,7 +20,8 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   **View team notes** on a team's page opens `/notes` with that team selected.
   The URL preserves the selected teams, search, and sort when shared or refreshed.
 - Note bodies and revision snapshots render Markdown, fenced Mermaid diagrams,
-  and linked images. The editor includes a Markdown preview; external images
+  and linked images. The editor shows formatting as you type and includes a
+  formatting toolbar instead of a preview toggle; external images
   load on request.
 - **Compare notes** — read two notes as one document, with source-labeled
   alternatives you can keep or remove inline. Edit the draft and save it as
@@ -48,6 +52,9 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   the behavior (suite is now 39 tests).
 
 ### Changed
+- Creating a note, editing its latest or older revision, and finishing a
+  comparison draft now use the central document editor instead of a dialog.
+- New notes put **Share with** below the body, beside the create action.
 - Individual notes now show one title and the original author's byline, with
   quieter actions and on-demand history. New revisions credit the teammate
   who made them. Edits can start from any saved version of a live note, and

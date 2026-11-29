@@ -45,6 +45,7 @@ def _to_revision(row: dict) -> NoteRevision:
         occurred_at=_as_utc(row["occurred_at"]),
         actor_id=row["actor_id"],
         base_revision=row["base_revision"],
+        merge_revision=row["merge_revision"],
     )
 
 
@@ -91,6 +92,7 @@ def _insert_revision(
     occurred_at,
     actor_id: str,
     base_revision: int | None = None,
+    merge_revision: int | None = None,
 ) -> NoteRevision:
     insert_row(db, "notes", {
         "note_id": note_id,
@@ -104,11 +106,12 @@ def _insert_revision(
         "occurred_at": occurred_at,
         "actor_id": actor_id,
         "base_revision": base_revision,
+        "merge_revision": merge_revision,
     })
     return NoteRevision(
         id=note_id, revision=revision, event=event, title=title, content=content,
         team_id=team_id, created_by=created_by, created_at=created_at, occurred_at=occurred_at,
-        actor_id=actor_id, base_revision=base_revision,
+        actor_id=actor_id, base_revision=base_revision, merge_revision=merge_revision,
     )
 
 
@@ -218,21 +221,32 @@ def update_note(
     title: str | None = None,
     content: str | None = None,
     base_revision: int | None = None,
+    merge_revision: int | None = None,
 ) -> NoteRevision:
     """Append an 'updated' revision. `team_id` is immutable by design."""
     note = get_note(db, user=user, note_id=note_id)
     if content is not None:
         validate_references(content, note_id)
-    base = note
-    if base_revision is not None and base_revision != note.revision:
+
+    def source(revision: int, label: str) -> NoteRevision:
+        if revision == note.revision:
+            return note
         row = query_one(
             db,
             "SELECT * FROM notes WHERE note_id = %(id)s AND revision = %(revision)s LIMIT 1",
-            {"id": note_id, "revision": base_revision},
+            {"id": note_id, "revision": revision},
         )
         if not row or row["event"] == NOTE_DELETED:
-            raise BadRequestError("Base revision must be a saved version of this note")
-        base = _to_revision(row)
+            raise BadRequestError(f"{label} revision must be a saved version of this note")
+        return _to_revision(row)
+
+    if merge_revision is not None:
+        if base_revision is None or base_revision == merge_revision:
+            raise BadRequestError("A merge requires two distinct source revisions")
+        if content is None:
+            raise BadRequestError("A merge requires the resulting content")
+        source(merge_revision, "Merge")
+    base = note if base_revision is None else source(base_revision, "Base")
     return _insert_revision(
         db,
         note_id=note_id,
@@ -246,6 +260,7 @@ def update_note(
         occurred_at=utcnow(),
         actor_id=user.id,
         base_revision=base.revision,
+        merge_revision=merge_revision,
     )
 
 

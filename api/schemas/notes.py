@@ -16,6 +16,7 @@ class NoteUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     content: str | None = Field(default=None)
     base_revision: int | None = Field(default=None, ge=1, le=2**63 - 1)
+    merge_revision: int | None = Field(default=None, ge=1, le=2**63 - 1)
 
 
 class NoteOut(BaseModel):
@@ -50,3 +51,4 @@ class NoteRevisionOut(BaseModel):
     actor_id: str | None
     actor_name: str | None
     base_revision: int | None
+    merge_revision: int | None
