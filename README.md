@@ -38,6 +38,17 @@ You can also look up a deleted note's history by ID. Run it locally with
 
 ## A look inside Nothing Notes
 
+### Sign in or create an account
+
+Open [localhost:3000](http://localhost:3000) after starting the app. Use your
+email and password to sign in, or select **Create account** and enter your
+name, email, and a password of at least eight characters. Both take you to
+your Notes Library.
+
+| Sign in | Create an account |
+| --- | --- |
+| <img src="./docs/screenshots/sign-in.png" alt="Sign-in form with email and password fields" width="300"> | <img src="./docs/screenshots/create-account.png" alt="Create account form with email, full name, and password fields" width="300"> |
+
 ### Find notes in the Library
 
 Switch between tiles and a list, search across your notes, or filter by team.
@@ -53,16 +64,22 @@ picture icon. Add a caption below the image and save it with the revision.
 
 ### See what changed and who changed it
 
-Open History and select an older revision to read it without changing the latest note.
+Open History and select an older revision to read it without changing the latest
+note. Here, a screenshot and caption are saved in a new revision. The previous
+revision still shows the note as it was before the image was added.
 
-![An earlier Launch plan revision selected beside the attributed history timeline](./docs/screenshots/history.png)
+![An image is pasted and captioned, then History shows the version before the image was added](./docs/screenshots/versioned-image.gif)
+
+[View the revision history screenshot](./docs/screenshots/history.png)
 
 ### Bring edits together
 
 Pick two saved revisions, review the passages that differ, and keep what belongs
 in the new draft. Saving the merge adds a revision without replacing either source.
 
-![Merge review showing two versions of the launch decision with passage choices](./docs/screenshots/merge.png)
+![Two saved revisions are compared, a passage is chosen, and the merge is saved as a new revision](./docs/screenshots/merge-revisions.gif)
+
+[View the merge review screenshot](./docs/screenshots/merge.png)
 
 ## Features
 
