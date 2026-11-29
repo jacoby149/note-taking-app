@@ -95,20 +95,39 @@ The creator is added as the team **owner**.
 { "id": "3f2c1a4e-9b7d-4e5a-8c1f-2a6b4d7e9f01", "email": "ada@example.com", "full_name": "Ada Lovelace", "role": "owner" }
 ```
 
-### `POST /api/v1/teams/{team_id}/members` 🔒 — add a member (owner only)
+Roles are `owner`, `admin`, and `member`. Only current members of an active
+team can access its notes and history; the creator has no exception.
+
+### `DELETE /api/v1/teams/{team_id}` 🔒 — delete the team (owner only)
+
+**Response `204`** — no content. The team disappears from listings and no
+one can access its notes or history through the API. Stored revisions are not
+permanently erased. The owner can reuse the name for a separate new team.
+**Errors:** `403` not owner · `404` not found or already deleted.
+
+### `POST /api/v1/teams/{team_id}/members` 🔒 — add a member (owner or admin)
 
 **Body**
 ```json
 { "email": "grace@example.com" }
 ```
-**Response `201`** — the added `MemberOut`.
-**Errors:** `403` not the owner · `404` user with that email doesn't exist ·
+**Response `201`** — the added `MemberOut`, with role `member`.
+**Errors:** `403` not an owner or admin · `404` active team or account not found ·
 `409` already a member.
 
-### `DELETE /api/v1/teams/{team_id}/members/{user_id}` 🔒 — remove a member (owner only)
+### `PATCH /api/v1/teams/{team_id}/members/{user_id}` 🔒 — change role (owner only)
+
+**Body:** `{ "role": "admin" }` to promote or `{ "role": "member" }` to demote.
+**Response `204`** — no content.
+**Errors:** `403` not owner · `404` active team or member not found ·
+`400` cannot change the owner's role · `422` invalid role.
+
+### `DELETE /api/v1/teams/{team_id}/members/{user_id}` 🔒 — remove a member (owner or admin)
 
 **Response `204`** — no content.
-**Errors:** `403` not the owner · `404` user not a member · `400` cannot remove the owner.
+**Errors:** `403` not an owner or admin · `404` active team or member not found ·
+`400` cannot remove the owner. Removed members lose access to team notes and
+history and rejoin as regular members if added again.
 
 ---
 
@@ -152,8 +171,8 @@ Optional filters:
 ### `GET /api/v1/notes/{note_id}` 🔒 — read a note
 
 **Response `200`** — `NoteOut` (the latest revision).
-**Errors:** `404` not found **or deleted** · `403` no access (not creator and
-not on the team).
+**Errors:** `404` note not found or deleted · `403` not the creator of a
+personal note or not a current member of the note's active team.
 
 ### `GET /api/v1/notes/{note_id}/history` 🔒 — full revision history
 

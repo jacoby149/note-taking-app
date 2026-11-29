@@ -1,6 +1,7 @@
 """Schemas for the team endpoints."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -9,13 +10,17 @@ class MemberCreate(BaseModel):
     email: EmailStr
 
 
+class MemberRoleUpdate(BaseModel):
+    role: Literal["admin", "member"]
+
+
 class MemberOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
     email: EmailStr
     full_name: str
-    role: str
+    role: Literal["owner", "admin", "member"]
 
 
 class TeamCreate(BaseModel):

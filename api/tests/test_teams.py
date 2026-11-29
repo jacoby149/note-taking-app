@@ -1,4 +1,4 @@
-"""Tests for team creation, listing, and owner-only membership management."""
+"""Tests for team lifecycle and the owner/admin/member permission boundaries."""
 
 
 def test_create_team_makes_creator_owner(client, auth_headers_factory):
@@ -110,3 +110,105 @@ def test_owner_removes_member(client, auth_headers_factory):
     # Mate is no longer listed.
     detail = client.get(f"/api/v1/teams/{team['id']}", headers=owner).json()
     assert all(m["id"] != mate_id for m in detail["members"])
+
+
+def test_team_roles_control_member_management(client, auth_headers_factory):
+    owner = auth_headers_factory(email="owner@example.com")
+    admin = auth_headers_factory(email="admin@example.com")
+    peer = auth_headers_factory(email="peer@example.com")
+    auth_headers_factory(email="new@example.com")
+    team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()
+    path = f"/api/v1/teams/{team['id']}/members"
+    ids = {}
+    for name in ("admin", "peer"):
+        r = client.post(path, json={"email": f"{name}@example.com"}, headers=owner)
+        assert r.status_code == 201
+        ids[name] = r.json()["id"]
+
+    newcomer = {"email": "new@example.com"}
+    admin_path, peer_path = (f"{path}/{ids[name]}" for name in ("admin", "peer"))
+    assert client.post(path, json=newcomer, headers=admin).status_code == 403
+    assert client.delete(peer_path, headers=admin).status_code == 403
+    assert client.patch(admin_path, json={"role": "admin"}, headers=admin).status_code == 403
+    assert client.patch(f"{path}/{team['owner_id']}", json={"role": "member"}, headers=owner).status_code == 400
+
+    assert client.patch(admin_path, json={"role": "admin"}, headers=owner).status_code == 204
+    assert client.patch(peer_path, json={"role": "admin"}, headers=owner).status_code == 204
+    detail = client.get(f"/api/v1/teams/{team['id']}", headers=admin)
+    assert detail.status_code == 200
+    assert {m["role"] for m in detail.json()["members"]} == {"owner", "admin"}
+    assert client.patch(peer_path, json={"role": "member"}, headers=admin).status_code == 403
+    assert client.delete(f"{path}/{team['owner_id']}", headers=admin).status_code == 400
+    added = client.post(path, json=newcomer, headers=admin)
+    assert added.status_code == 201
+    assert added.json()["role"] == "member"
+    assert client.delete(peer_path, headers=admin).status_code == 204
+    rejoined = client.post(path, json={"email": "peer@example.com"}, headers=admin)
+    assert rejoined.status_code == 201
+    detail = client.get(f"/api/v1/teams/{team['id']}", headers=peer).json()
+    assert next(m for m in detail["members"] if m["id"] == ids["peer"])["role"] == "member"
+    new_path = f"{path}/{added.json()['id']}"
+    assert client.delete(new_path, headers=peer).status_code == 403
+    assert client.patch(admin_path, json={"role": "member"}, headers=owner).status_code == 204
+    assert client.delete(new_path, headers=admin).status_code == 403
+    assert client.delete(new_path, headers=owner).status_code == 204
+
+
+def test_team_deletion_revokes_access_without_purging_notes(client, auth_headers_factory, _ch):
+    owner = auth_headers_factory(email="owner@example.com")
+    admin = auth_headers_factory(email="admin@example.com")
+    member = auth_headers_factory(email="member@example.com")
+    team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()
+    path = f"/api/v1/teams/{team['id']}"
+    for email in ("admin@example.com", "member@example.com"):
+        r = client.post(f"{path}/members", json={"email": email}, headers=owner)
+        assert r.status_code == 201
+        if email.startswith("admin"):
+            assert client.patch(
+                f"{path}/members/{r.json()['id']}", json={"role": "admin"}, headers=owner,
+            ).status_code == 204
+
+    notes_path = "/api/v1/notes"
+    created = client.post(notes_path, json={"title": "Shared", "team_id": team["id"]}, headers=member)
+    assert created.status_code == 201
+    note_id = created.json()["id"]
+    note_path = f"{notes_path}/{note_id}"
+    assert client.put(note_path, json={"content": "edited"}, headers=member).status_code == 200
+    personal = client.post(notes_path, json={"title": "Personal"}, headers=owner).json()
+    assert client.delete(path, headers=member).status_code == 403
+    assert client.delete(path, headers=admin).status_code == 403
+    assert client.delete(path, headers=owner).status_code == 204
+    assert client.delete(path, headers=owner).status_code == 404
+    for actor in (owner, admin, member):
+        assert client.get(path, headers=actor).status_code == 404
+        assert client.get("/api/v1/teams", headers=actor).json() == []
+        assert client.get(note_path, headers=actor).status_code == 403
+        assert client.get(f"{note_path}/history", headers=actor).status_code == 403
+        assert client.get(notes_path, params={"team_id": team["id"]}, headers=actor).status_code == 404
+        assert client.put(note_path, json={"title": "Changed"}, headers=actor).status_code == 403
+        assert client.delete(note_path, headers=actor).status_code == 403
+        assert client.post(notes_path, json={"title": "New", "team_id": team["id"]}, headers=actor).status_code == 404
+    assert [n["id"] for n in client.get(notes_path, headers=owner).json()] == [personal["id"]]
+    assert client.get(notes_path, headers=member).json() == []
+    assert _ch.query(
+        "SELECT count() FROM notes WHERE note_id = %(id)s", parameters={"id": note_id},
+    ).result_rows == [(2,)]
+    recreated = client.post("/api/v1/teams", json={"name": "T"}, headers=owner)
+    assert recreated.status_code == 201
+    assert recreated.json()["id"] != team["id"]
+
+
+def test_removed_author_loses_access_to_their_team_notes(client, auth_headers_factory):
+    owner = auth_headers_factory(email="owner@example.com")
+    member = auth_headers_factory(email="member@example.com")
+    team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()
+    members = f"/api/v1/teams/{team['id']}/members"
+    membership = client.post(members, json={"email": "member@example.com"}, headers=owner).json()
+    notes = "/api/v1/notes"
+    note = client.post(notes, json={"title": "Shared", "team_id": team["id"]}, headers=member).json()
+    path = f"{notes}/{note['id']}"
+    assert client.delete(f"{members}/{membership['id']}", headers=owner).status_code == 204
+    assert client.get(notes, headers=member).json() == []
+    assert client.get(path, headers=member).status_code == 403
+    assert client.get(f"{path}/history", headers=member).status_code == 403
+    assert client.get(path, headers=owner).status_code == 200

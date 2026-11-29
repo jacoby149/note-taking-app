@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="", extra="ignore")
 
     # --- App -----------------------------------------------------------------
-    app_name: str = "Port of Spain Notes"
+    app_name: str = "Nothing Notes"
     api_v1_prefix: str = "/api/v1"
     debug: bool = False
 

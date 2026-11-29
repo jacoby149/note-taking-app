@@ -1,5 +1,5 @@
 /**
- * Typed API client for the Port of Spain Notes backend.
+ * Typed API client for the Nothing Notes backend.
  *
  * All paths are relative (`/api/v1/...`): in Docker, nginx proxies them to the
  * FastAPI service, and in dev the Vite proxy does — so the browser only ever
@@ -36,11 +36,13 @@ export interface Team {
   member_count: number;
 }
 
+export type MemberRole = 'owner' | 'admin' | 'member';
+
 export interface Member {
   id: string;
   email: string;
   full_name: string;
-  role: string; // 'owner' | 'member'
+  role: MemberRole;
 }
 
 export interface TeamDetail extends Team {
@@ -151,12 +153,20 @@ export class ApiClient {
     return this.request<TeamDetail>('GET', `/teams/${id}`);
   }
 
+  async deleteTeam(id: string) {
+    return this.request<void>('DELETE', `/teams/${id}`);
+  }
+
   async addMember(teamId: string, email: string) {
     return this.request<Member>('POST', `/teams/${teamId}/members`, { email });
   }
 
   async removeMember(teamId: string, userId: string) {
     return this.request<void>('DELETE', `/teams/${teamId}/members/${userId}`);
+  }
+
+  async updateMemberRole(teamId: string, userId: string, role: Exclude<MemberRole, 'owner'>) {
+    return this.request<void>('PATCH', `/teams/${teamId}/members/${userId}`, { role });
   }
 
   // --- notes ------------------------------------------------------------

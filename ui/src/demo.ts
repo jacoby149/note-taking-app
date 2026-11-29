@@ -25,7 +25,7 @@ export interface DemoProgress {
 
 export interface DemoResult {
   noteId: string;
-  teamId: string;
+  deletedNoteId: string;
 }
 
 async function getUserClient(email: string): Promise<ApiClient> {
@@ -127,5 +127,5 @@ export async function runDemo(
   await ada.deleteNote(doomed.id);
 
   report(9);
-  return { noteId: note.id, teamId };
+  return { noteId: note.id, deletedNoteId: doomed.id };
 }

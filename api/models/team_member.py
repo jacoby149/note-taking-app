@@ -12,6 +12,7 @@ MEMBER_JOINED = "joined"
 MEMBER_LEFT = "left"
 
 ROLE_OWNER = "owner"
+ROLE_ADMIN = "admin"
 ROLE_MEMBER = "member"
 
 
@@ -19,7 +20,7 @@ ROLE_MEMBER = "member"
 class TeamMembership:
     team_id: str
     user_id: str
-    role: str  # ROLE_OWNER | ROLE_MEMBER (derived from the team's owner)
+    role: str  # ROLE_OWNER | ROLE_ADMIN | ROLE_MEMBER
     event: str  # the latest event that produced this state ('joined' here)
     occurred_at: datetime
     email: str = ""

@@ -1,4 +1,4 @@
-# Port of Spain Notes — Knowledge Base
+# Nothing Notes — Knowledge Base
 
 Welcome! This folder is the **shared brain** for the project — what the
 note-taking app is, how it works, and where it's going. Per the AI Use Theory,
@@ -11,10 +11,13 @@ docs are organized, and
 [`ai-pack/ai-use-theory/`](../ai-pack/ai-use-theory/README.md) for the working
 method (orient → generate → compare → repair).
 
-**Port of Spain Notes** is a backend for a note-taking service aimed at **small
-teams who need a place to capture, organize, and share notes**. This repo
-contains only the **REST API** (FastAPI) and the infrastructure to run it
-(Docker Compose + ClickHouse).
+**Nothing Notes** ("git for notes") is a backend for a note-taking service aimed
+at **small teams who need a place to capture, organize, and share notes** —
+with a durable, attributed revision log that makes every edit and deletion
+recoverable. See the
+[business case](./business-case/README.md) for the "why". This repo contains
+the **REST API** (FastAPI), the **demo UI** (TypeScript), and the infrastructure
+to run them (Docker Compose + ClickHouse).
 
 The data layer is **append-only ClickHouse**: every edit and deletion is a new
 row in the note's revision log, so the full history of every note — including
@@ -39,6 +42,8 @@ deleted ones — is always available (the audit trail).
 | [02-architecture.md](./02-architecture.md) | *How* is it built? System design, data model, and request flow. |
 | [03-api-spec.md](./03-api-spec.md) | *What are the exact endpoints*? Paths, methods, auth, request/response shapes. |
 | [04-decisions.md](./04-decisions.md) | *Why did we make the choices we made*? Our architecture decision records (ADRs). |
+| [05-workspace-ui.md](./05-workspace-ui.md) | How the workspace and revision browser are organized. |
+| [06-clickhouse-scalability.md](./06-clickhouse-scalability.md) | Which reads use the sort key, what grows with history, and how to verify improvements. |
 | [business-case/README.md](./business-case/README.md) | *Who is this for, and why do they stay?* The business case and the "git for notes" positioning. |
 | [../CHANGELOG.md](../CHANGELOG.md) | *What changed, and when?* The record of notable changes (orientation signal). |
 

@@ -30,6 +30,12 @@
   INSERTs (one row per event / note revision); current state is derived at query
   time (see [Data model](#data-model)). No ORM is used — see
   [ADR-5](./04-decisions.md).
+- **One client per worker thread:** clickhouse-connect clients are
+  session-scoped and reject concurrent queries on the same instance. Since
+  FastAPI serves requests from a thread pool, `database.py` keeps a
+  thread-local client (lazily created, reused per thread) — a single shared
+  client 500s the moment the UI fires two requests at once (e.g. the note
+  detail loading history + team list in one burst).
 
 ## Layering
 
@@ -79,6 +85,13 @@ revision log for notes (full DDL in [`api/db/schema.sql`](../api/db/schema.sql))
   `seq` (monotonic per pair), `occurred_at`. The latest event per pair (max `seq`)
   is the current membership. "Is X a member of team T?" =
   `SELECT event FROM team_members FINAL WHERE team_id=T AND user_id=X`.
+- **`team_member_roles`** (`ReplacingMergeTree(version)`,
+  `ORDER BY (team_id, user_id, membership_seq)`) — owner-assigned roles apply
+  only to the current join. An existing or newly rejoined member defaults to
+  `member`; the owner role comes from `teams.owner_id`.
+- **`deleted_teams`** (`MergeTree`, `ORDER BY team_id`) — append-only team
+  tombstones. Team and note access paths exclude tombstoned teams. No note
+  revisions are removed by deleting a team.
 - **`notes`** (plain `MergeTree`, `ORDER BY (note_id, revision)`) — the
   **note revision log**: `note_id`, `revision` (1 on create, +1 per change),
   `event` (`created`|`updated`|`deleted`), `title`, `content`, `team_id`
@@ -98,13 +111,14 @@ revision log for notes (full DDL in [`api/db/schema.sql`](../api/db/schema.sql))
 
 A **delete** therefore appends a `deleted` revision: the note disappears from
 live views immediately, but `GET /notes/{id}/history` still returns its entire
-life — that's the "back-pedal through the history" feature.
+life to authorized readers. Deleting a team closes that access for everyone.
 
 ### The sharing model (ADR-1), in this world
 
 - `team_id = ''` → **personal note**. Only the creator can see it.
-- `team_id = X` → **team note**. Visible/editable to the creator *and* every
-  member of team X.
+- `team_id = X` → **team note**. Only current members of active team X can
+  access it, including its history. The creator loses that access on removal
+  just like any other member.
 
 `team_id` (and `created_by`) are **immutable for the life of the note** — each
 revision copies them from the previous one — so the access check never has to
@@ -150,11 +164,12 @@ login is stored server-side, so there is no session store to scale.
 
 ## Scaling & operations
 
-- **Horizontal scale:** stateless app + a shared ClickHouse ⇒ add app replicas.
-  ClickHouse itself scales by adding nodes (it's a columnar MPP store); for the
-  small-team scale here a single server in a container is plenty.
-- **Append-only by design:** no row updates/deletes means no update contention,
-  no lost updates, and a durable, replayable log of every change. (See
+- **Horizontal scale:** API replicas can share ClickHouse, but adding API
+  replicas doesn't reduce the database work per request. See
+  [ClickHouse scalability](./06-clickhouse-scalability.md) for query plans and
+  what needs measuring.
+- **Append-only by design:** revisions are retained without rewriting old rows,
+  but append-only writes do not prevent concurrent version conflicts. (See
   [ADR-2](./04-decisions.md).)
 - **Schema:** `api/db/schema.sql` is executed idempotently at startup. Schema
   *evolution* needs a versioned DDL strategy — see

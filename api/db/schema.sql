@@ -1,10 +1,7 @@
--- Port of Spain Notes — ClickHouse schema (append-only, event-sourced).
+-- Nothing Notes — ClickHouse schema (append-only, event-sourced).
 --
 -- The whole design: we NEVER update or delete rows. Every change is a new row:
---   * notes        — a revision log. ReplacingMergeTree(revision) means the
---                    latest revision per note is the current state (FINAL),
---                    while every historical revision stays queryable, which
---                    is the audit trail (including the 'deleted' tombstone).
+--   * notes        — a MergeTree revision log, including deletion tombstones.
 --   * team_members — a joined/left event log. The latest event per
 --                    (team, user) is the current membership.
 --   * users/teams  — immutable in this API, one row each.
@@ -37,6 +34,23 @@ CREATE TABLE IF NOT EXISTS team_members (
     occurred_at DateTime64(3, 'UTC')
 ) ENGINE = ReplacingMergeTree(seq)
 ORDER BY (team_id, user_id);
+
+-- Roles are scoped to one join, so a role change cannot revive membership
+-- and a former admin rejoins as a regular member.
+CREATE TABLE IF NOT EXISTS team_member_roles (
+    team_id String,
+    user_id String,
+    membership_seq Int64,
+    role String,
+    version UInt64
+) ENGINE = ReplacingMergeTree(version)
+ORDER BY (team_id, user_id, membership_seq);
+
+CREATE TABLE IF NOT EXISTS deleted_teams (
+    team_id String,
+    deleted_at DateTime64(3, 'UTC')
+) ENGINE = MergeTree()
+ORDER BY team_id;
 
 -- Plain MergeTree, NOT ReplacingMergeTree: ReplacingMergeTree's background
 -- merges physically DROP superseded revisions, which would eat the audit

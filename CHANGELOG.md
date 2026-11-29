@@ -1,10 +1,41 @@
 # Changelog
 
-All notable changes to the Port of Spain Notes API are recorded in this file.
+All notable changes to the Nothing Notes API are recorded in this file.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This file is one
 of the repo's orientation signals (knowledge base ↔ code ↔ changelog, per the AI
 Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code.
+
+## [Unreleased] · Nothing Notes branding
+
+### Added
+- Team owners can delete their team and promote or demote teammates. Admins
+  can add regular members or remove anyone except the owner. Delete team
+  hides the team and revokes note/history access without erasing revisions.
+- A dark workspace with the merged Nothing Notes logo in the header, a
+  navigation rail, and a revision inspector beside the note. Select a revision
+  to read its snapshot without changing the note. The demo opens either the
+  live or deleted note's history.
+
+### Fixed
+- The UI healthcheck now checks for a successful HTTP response instead of the
+  retired product name.
+- **Concurrent requests returning 500.** The app shared one
+  `clickhouse-connect` client across all request threads, but that client is
+  session-scoped and rejects concurrent queries ("Attempt to execute
+  concurrent queries within the same session"). Any burst from the UI — e.g.
+  the note detail view loading history + team list in one round — 500'd. The
+  database layer now keeps a **thread-local client**; two regression tests pin
+  the behavior (suite is now 39 tests).
+
+### Changed
+- Team notes now require current membership, including for the note author.
+- **Rebranded to Nothing Notes** (the product name introduced in the merged
+  business case): UI now uses the logo lockup (auth screen, boot screen,
+  favicon), the brand palette (cream paper, charcoal ink, indigo merge path),
+  and the tagline "Git for notes. When edits collide, bring them together."
+- API `title`/`description` (Swagger) now read "Nothing Notes"; log and file
+  headers updated. Docs (knowledge base, CHANGELOG, deck title) aligned.
 
 ## [Unreleased] · Web UI demo + toolchain
 

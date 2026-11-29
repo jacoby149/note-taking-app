@@ -27,7 +27,9 @@ what's shared*.
 - **As a user**, I can **log in** to get a token that proves who I am.
 - **As a user**, I can **create a team** so that I can organize shared notes.
 - **As a team owner**, I can **add members** by email so that teammates can
-  collaborate.
+  collaborate, assign admins, and delete the team.
+- **As a team admin**, I can add regular members and remove anyone except the
+  owner. Members can work on notes but cannot manage people.
 - **As a user**, I can **create a personal note** that only I can see.
 - **As a user**, I can **create a team note** so that every member of that team
   can see and edit it.
@@ -55,12 +57,12 @@ To keep this assessment focused, we explicitly do **not** build:
 | --- | --- |
 | FR1 | Users can register (unique email) and log in, receiving a JWT. |
 | FR2 | Authenticated users can create teams and become their owner. |
-| FR3 | Team owners can add/remove members by email/user id. |
+| FR3 | Owners and admins can add members by email and remove non-owners by ID. Only owners assign roles or delete the team. |
 | FR4 | Authenticated users can create, list, read, update, and delete notes. |
 | FR5 | A note can be **personal** (no team) or **team-shared** (linked to a team). |
-| FR6 | Access to a note is granted to its creator and, if team-shared, to all members of that team. |
+| FR6 | Personal notes are creator-only. Team notes and their history require current membership in an active team, including for the note's creator. |
 | FR7 | All mutating/read endpoints (except register/login) require a valid JWT. |
-| FR8 | Every note change appends a revision; the full revision history (including the deletion event) is retrievable at `GET /notes/{id}/history`. |
+| FR8 | Every note change appends a revision; authorized users can retrieve the history, including a note's deletion event, at `GET /notes/{id}/history`. |
 
 ## Non-functional requirements
 
@@ -77,5 +79,5 @@ To keep this assessment focused, we explicitly do **not** build:
 1. `docker compose up --build` brings up ClickHouse + the API on `:8000`.
 2. Swagger UI at `/docs` lets you: register → create team → add member → create a
    team note → edit it → delete it → read its full history.
-3. `docker compose up -d clickhouse && pytest` passes (37 tests).
+3. `docker compose up -d clickhouse` followed by `pytest` from `api/` passes.
 4. The README explains setup, the API, and the design decisions.
