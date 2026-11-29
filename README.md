@@ -23,19 +23,46 @@ the result as a new version so the team can see how it got there.
 dig through chat to reconstruct a decision or keep a second copy before editing
 a shared note.
 
-**Available today:** A REST API for private and team notes, search, and revision
-history, including looking up a deleted note's history by ID. Run it locally
-with [Docker Compose](#quick-start-docker).
+**Available today:** A web workspace and REST API for private and team notes,
+search, attributed revision history, and guided merges between saved revisions.
+You can also look up a deleted note's history by ID. Run it locally with
+[Docker Compose](#quick-start-docker).
 
-**Planned:** A TypeScript app with side-by-side comparisons and guided conflict
-resolution. Safe concurrent saves and restoring deleted notes still need
-backend work.
+**Planned:** Harden concurrent saves and add a way to restore deleted notes.
 
 [Read the business case](./knowledge-base/business-case/README.md) ·
 [View the deck (PDF)](./knowledge-base/business-case/deck/ui-plan.pdf) ·
 [Explore the knowledge base](./knowledge-base/README.md)
 
 ---
+
+## A look inside Nothing Notes
+
+### Find notes in the Library
+
+Switch between tiles and a list, search across your notes, or filter by team.
+
+![Nothing Notes Library in Tiles view, showing personal and team notes](./docs/screenshots/library.png)
+
+### Edit in place
+
+Format the note as you write. Paste an image, drop it into the note, or use the
+picture icon. Add a caption below the image and save it with the revision.
+
+![Launch plan open in the rich editor with an attached staging graphic and a centered caption](./docs/screenshots/editor.png)
+
+### See what changed and who changed it
+
+Open History and select an older revision to read it without changing the latest note.
+
+![An earlier Launch plan revision selected beside the attributed history timeline](./docs/screenshots/history.png)
+
+### Bring edits together
+
+Pick two saved revisions, review the passages that differ, and keep what belongs
+in the new draft. Saving the merge adds a revision without replacing either source.
+
+![Merge review showing two versions of the launch decision with passage choices](./docs/screenshots/merge.png)
 
 ## Features
 
