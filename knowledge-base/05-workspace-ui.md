@@ -32,11 +32,7 @@ like notebook pages, with a longer preview that preserves line breaks. Both
 layouts show the same notes and use the same search and team filter. The browser
 remembers the selected layout.
 
-Use **Compare notes** to pick two different notes. Read the draft as formatted
-Markdown, with alternatives tucked behind **Review change** controls. Expand a
-passage to keep or remove each version independently. The collapsed passage
-reflects those choices. **Make draft** opens the result in the document editor.
-**Save as new note** creates a personal note; it never updates either source.
+Comparison is available only between revisions of the same note, in its History.
 
 The document editor shows formatting as you type, with no preview mode. Use
 the toolbar for bold, italic, headings, lists, quotes, and code. The note is
@@ -48,7 +44,7 @@ are loaded only when the reader clicks to load them, and no referrer is sent to
 the host. Use those Markdown images instead of embedding an image inside a
 diagram. To upload a private image, save the note first, then choose **Upload
 image** in its editor. Saving records the private reference in that revision.
-Another note cannot reuse that reference, including in a comparison draft.
+Another note cannot reuse that reference.
 
 On a team's page, owners and admins see the member controls. Only the owner
 sees **Make admin**, **Make member**, and **Delete team**. Deleting a team

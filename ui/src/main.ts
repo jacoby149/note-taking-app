@@ -329,7 +329,6 @@ async function viewNotes(container: HTMLElement): Promise<void> {
         <p class="muted">A home for your own notes and the ones you share with your teams.</p>
       </div>
       <div class="row-gap library-actions">
-        <button type="button" id="compare-notes" class="btn btn-ghost">${icon('branch')} Compare notes</button>
         <button id="new-note" class="btn btn-primary">${icon('plus')} New note</button>
       </div>
     </div>
@@ -467,7 +466,6 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   };
 
   container.querySelector('#new-note')!.addEventListener('click', () => openNewNote(container, teams));
-  container.querySelector('#compare-notes')!.addEventListener('click', () => void openNoteComparison(container, client, teamName));
   search.addEventListener('input', () => {
     updateUrl();
     window.clearTimeout(debounce);
@@ -510,82 +508,8 @@ async function viewNotes(container: HTMLElement): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Compare two notes and compose a new one without modifying either original
+// Review changes between revisions of the same note
 // ---------------------------------------------------------------------------
-
-async function openNoteComparison(container: HTMLElement, client: ApiClient, teamName: (id: string | null) => string | null): Promise<void> {
-  const dialog = showDialog(`
-    <div class="modal compare-modal">
-      <div class="compare-heading"><h3>Compare notes</h3><div class="row-gap">
-        <button type="button" class="btn btn-ghost btn-sm" id="change-compare-notes" hidden>Change notes</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="compare-close">Close</button>
-      </div></div>
-      <div id="compare-workspace" aria-busy="true"><p class="muted">Loading notes…</p></div>
-    </div>`, 'Compare notes');
-  const workspace = dialog.querySelector<HTMLElement>('#compare-workspace')!;
-  const close = dialog.querySelector<HTMLButtonElement>('#compare-close')!;
-  const changeNotes = dialog.querySelector<HTMLButtonElement>('#change-compare-notes')!;
-  close.addEventListener('click', () => dialog.close());
-
-  let notes: Note[];
-  let comparison: typeof import('./compare');
-  try {
-    [notes, comparison] = await Promise.all([client.listNotes(), import('./compare')]);
-  } catch (e) {
-    workspace.innerHTML = `<p class="error-text" role="alert">${esc(apiErr(e))}</p>`;
-    return;
-  } finally {
-    workspace.removeAttribute('aria-busy');
-  }
-  if (!dialog.open) return;
-  if (notes.length < 2) {
-    workspace.innerHTML = '<p class="muted">You need at least two notes to compare.</p>';
-    return;
-  }
-  const sources = notes.map((note) => ({
-    ...note, label: `${note.title} · ${teamName(note.team_id) ?? 'Personal'}`, credit: `#${note.id.slice(0, 8)}`,
-  }));
-  const options = sources.map((source, index) => `<option value="${index}">${esc(source.label)}</option>`).join('');
-  workspace.innerHTML = `
-    <form id="compare-picker">
-      <p class="muted">Pick a starting note and a second note to compare. Neither original will be changed.</p>
-      <div class="two-col compare-pair">
-        <label>First note <select id="compare-first" required><option value="">Choose the starting note</option>${options}</select></label>
-        <label>Second note <select id="compare-second" required><option value="">Choose another note</option>${options}</select></label>
-      </div>
-      <button type="submit" class="btn btn-primary">Open comparison</button>
-    </form>
-    <div id="compare-result"></div>`;
-  const picker = workspace.querySelector<HTMLFormElement>('#compare-picker')!;
-  const firstSelect = picker.querySelector<HTMLSelectElement>('#compare-first')!;
-  const secondSelect = picker.querySelector<HTMLSelectElement>('#compare-second')!;
-  const result = workspace.querySelector<HTMLElement>('#compare-result')!;
-  const setReviewing = (reviewing: boolean) => {
-    dialog.classList.toggle('compare-reading', reviewing);
-    changeNotes.hidden = !reviewing;
-    picker.hidden = reviewing;
-  };
-  changeNotes.addEventListener('click', () => {
-    result.replaceChildren();
-    setReviewing(false);
-    firstSelect.focus();
-  });
-  picker.addEventListener('change', () => {
-    for (const option of firstSelect.options) option.disabled = !!option.value && option.value === secondSelect.value;
-    for (const option of secondSelect.options) option.disabled = !!option.value && option.value === firstSelect.value;
-  });
-  picker.addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (!firstSelect.value || !secondSelect.value || firstSelect.value === secondSelect.value) return;
-    const first = sources[Number(firstSelect.value)];
-    const second = sources[Number(secondSelect.value)];
-    setReviewing(true);
-    renderComparisonReview(result, comparison, first, second, 'note', (content) => {
-      dialog.close();
-      openNewNote(container, [], { title: first.title, alternateTitle: second.title, content });
-    });
-  });
-}
 
 type CompareSource = Pick<Note, 'title' | 'content'> & { credit: string };
 
@@ -594,10 +518,8 @@ function renderComparisonReview(
   { compareNotes, draftContent, renderCompareText }: typeof import('./compare'),
   first: CompareSource,
   second: CompareSource,
-  kind: 'note' | 'revision',
   onDraft: (content: string) => void,
 ): void {
-  const isRevision = kind === 'revision';
   const { sections, coarse } = compareNotes(first.content, second.content);
   const readChoice = (form: FormData, index: number): Choice => {
     const keepFirst = form.get(`section-${index}-first`) === 'keep';
@@ -625,9 +547,9 @@ function renderComparisonReview(
   result.innerHTML = `
     <form id="compare-choices">
       <div class="compare-document">
-        <h2 id="compare-differences" tabindex="-1">${isRevision ? `${esc(first.credit)} and ${esc(second.credit)}` : esc(first.title)}</h2>
+        <h2 id="compare-differences" tabindex="-1">${esc(first.credit)} and ${esc(second.credit)}</h2>
         ${coarse ? '<p class="hint">Too many differences to compare line by line. Keep the passages you want, then edit the draft.</p>' : ''}
-        <div class="compare-body" role="region" aria-label="${isRevision ? 'Revision' : 'Note'} comparison">
+        <div class="compare-body" role="region" aria-label="Revision comparison">
           ${sections.length ? sections.map((section, index) => section.kind === 'same'
             ? `<div class="compare-text">${renderCompareText(section.lines)}</div>`
             : `<div class="compare-change" data-section="${index}">
@@ -637,7 +559,7 @@ function renderComparisonReview(
                 <div class="compare-alternatives">${renderVariant(section.first, section.firstLine, 'first', index, section.second)}${renderVariant(section.second, section.secondLine, 'second', index, section.first)}</div>
               </details>
             </div>`).join('')
-            : `<p class="muted">Both ${kind}s are empty.</p>`}
+            : '<p class="muted">Both revisions are empty.</p>'}
         </div>
       </div>
       <div class="compare-footer"><button type="submit" class="btn btn-primary">Make draft</button></div>
@@ -907,7 +829,7 @@ async function viewNoteDetail(container: HTMLElement, id: string, reopenHistory?
         compareHost, comparison,
         { ...first, credit: `Revision ${first.revision}` },
         { ...second, credit: `Revision ${second.revision}` },
-        'revision', (content) => editDocument(first, mergeBtn, { other: second, content }),
+        (content) => editDocument(first, mergeBtn, { other: second, content }),
       );
     } catch (e) {
       compareHost.textContent = apiErr(e);
@@ -969,31 +891,29 @@ function timelineItem(rev: NoteRevision, latest: boolean): string {
 function openNewNote(
   container: HTMLElement,
   teams: Team[],
-  draft?: { title: string; content: string; alternateTitle: string },
   teamId = '',
 ): void {
   container.innerHTML = `
     <div class="note-detail">
-      <article class="reader" aria-label="${draft ? 'Merged draft' : 'New note'}">
+      <article class="reader" aria-label="New note">
         <header class="note-header">
-          <p class="eyebrow">${draft ? 'Merged draft · Personal note' : 'New note'}</p>
+          <p class="eyebrow">New note</p>
           <h1 id="draft-title"></h1>
         </header>
-        ${draft ? '<div class="reader-meta">The original notes won’t change.</div>' : ''}
         <div id="draft-body"></div>
       </article>
     </div>`;
   const client = currentClient();
   window.scrollTo(0, 0);
   mountDocumentEditor(container.querySelector('#draft-title')!, container.querySelector('#draft-body')!, {
-    title: draft?.title ?? '', content: draft?.content ?? '', alternateTitle: draft?.alternateTitle,
-    hint: draft ? (draft.content.includes('note-image:') ? 'Remove private images from other notes before saving this draft.' : undefined) : 'Save this note first to upload a private image.',
-    sharing: draft ? undefined : { teams, teamId },
-    saveLabel: draft ? 'Save as new note' : 'Create note',
+    title: '', content: '',
+    hint: 'Save this note first to upload a private image.',
+    sharing: { teams, teamId },
+    saveLabel: 'Create note',
     onCancel: () => void render(),
     onSave: (title, content, team) => client.createNote(title, content, team),
     onSaved: (note) => {
-      toast(draft ? 'New note saved. Both originals are unchanged.' : 'Note created.', 'ok');
+      toast('Note created.', 'ok');
       navigate(`/notes/${encodeURIComponent(note.id)}`);
     },
   });
@@ -1372,7 +1292,7 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
   }
 
   container.querySelector('#team-new-note')!.addEventListener('click', () => {
-    openNewNote(container, [team], undefined, team.id);
+    openNewNote(container, [team], team.id);
   });
 }
 
