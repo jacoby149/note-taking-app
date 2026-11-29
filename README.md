@@ -2,7 +2,7 @@
 
 <img src="./knowledge-base/business-case/nothing-notes-logo.png" alt="Nothing Notes logo: two editing paths merge into one note" width="420">
 
-**Git for notes. When edits collide, bring them together.**
+**Team notes with a history you can use.**
 
 Nothing Notes is built for small teams whose decisions get scattered across
 chat threads, shared docs, and personal scratchpads. Give the team one place
@@ -21,10 +21,9 @@ Say Ada and Grace open the same launch plan. Ada adds a staging check while
 Grace changes the launch date. Both changes belong in the plan. But if they
 both rewrite the launch date, the app shouldn't quietly decide which one wins.
 
-That's where history earns its keep. The original note gives the team a common
-starting point. Compare each person's changes against it, combine the edits
-that don't overlap, and ask the team to decide only where they disagree. Save
-the result as a new version so the team can see how it got there.
+That's where history earns its keep. Compare two saved drafts and choose which
+passages to keep. Saving adds a new revision and records both sources without
+overwriting either one.
 
 **History isn't the pitch. Getting your work back is.** You shouldn't have to
 dig through chat to reconstruct a decision or keep a second copy before editing
@@ -38,7 +37,7 @@ You can also look up a deleted note's history by ID. Run it locally with
 **Still to do:** Safe concurrent saves, restoring deleted notes, and a
 [company deployment profile](./knowledge-base/10-deployment-next-steps.md).
 
-[Read the business case](./knowledge-base/business-case/README.md) ·
+[Read the business case and design rationale](./knowledge-base/business-case/README.md) ·
 [View the deck (PDF)](./knowledge-base/business-case/deck/ui-plan.pdf) ·
 [Backend architecture](#backend-architecture) ·
 [Explore the knowledge base](./knowledge-base/README.md)
@@ -222,163 +221,7 @@ volumes; both are needed to restore notes with their images.
 
 ---
 
-## Local services
-
-The [quick start](#quick-start-docker) starts **ClickHouse** (`clickhouse`), the **API** (`api`), the **Web UI**
-(`ui`), and private **MinIO** object storage (`minio`). MinIO is only reachable
-from the API's internal Docker network. Its `image_data` volume is separate
-from ClickHouse and should be backed up alongside it. The API waits for
-ClickHouse to be healthy, then creates its schema idempotently.
-See [how the local stack is wired](./knowledge-base/08-local-stack.md) for the
-network diagram, image request flow, and where settings are loaded from.
-
-- **Web UI (the demo):** http://localhost:3000 — sign in (or create an account),
-  then hit **▶ Run the demo**. nginx proxies `/api` to FastAPI, so the UI is
-  same-origin (no CORS).
-- **API:** http://localhost:8000
-- **Swagger UI:** http://localhost:8000/docs
-- **OpenAPI JSON:** http://localhost:8000/openapi.json
-- **Health:** http://localhost:8000/healthz
-
-**Private image uploads:** Edit a saved note to use the picture icon, paste an
-image, or drop one onto the note body. Then save the revision. JPEG, PNG and
-WebP are supported (up to 8 MiB and 16 megapixels). Do not publish the MinIO
-port or make the bucket public. To override Compose's development credentials,
-set `JWT_SECRET`,
-`MINIO_ACCESS_KEY`, and `MINIO_SECRET_KEY` in the shell or project-root env
-file. See the [deployment plan](./knowledge-base/10-deployment-next-steps.md)
-for how we'd configure a managed private bucket and workload credentials.
-
-**Upgrading an existing database:** See the
-[ClickHouse index backfill instructions](./knowledge-base/07-note-search.md#upgrading-and-checking-the-index).
-Old notes remain searchable before backfill; unindexed parts may be scanned.
-
-<details>
-<summary><b>Try it with curl</b></summary>
-
-```bash
-B=http://localhost:8000/api/v1
-
-# 1) Register Ada (returns a token)
-TOK_A=$(curl -s -X POST $B/auth/register -H 'Content-Type: application/json' \
-  -d '{"email":"ada@x.com","password":"password123","full_name":"Ada"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
-
-# 2) Create a team (Ada becomes owner)
-TID=$(curl -s -X POST $B/teams -H "Authorization: Bearer $TOK_A" \
-  -H 'Content-Type: application/json' -d '{"name":"PosCrew"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
-
-# 3) Register Grace, then add her to the team
-curl -s -X POST $B/auth/register -H 'Content-Type: application/json' \
-  -d '{"email":"grace@x.com","password":"password123","full_name":"Grace"}' >/dev/null
-curl -s -X POST $B/teams/$TID/members -H "Authorization: Bearer $TOK_A" \
-  -H 'Content-Type: application/json' -d '{"email":"grace@x.com"}'
-
-# 4) Ada creates a note shared with the team, then edits it
-NID=$(curl -s -X POST $B/notes -H "Authorization: Bearer $TOK_A" \
-  -H 'Content-Type: application/json' \
-  -d "{\"title\":\"Launch plan\",\"content\":\"ship it\",\"team_id\":\"$TID\"}" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
-curl -s -X PUT $B/notes/$NID -H "Authorization: Bearer $TOK_A" \
-  -H 'Content-Type: application/json' \
-  -d '{"content":"ship it — and test it"}'
-
-# 5) Grace logs in and reads Ada's note — she's a member, so she can
-TOK_B=$(curl -s -X POST $B/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"grace@x.com","password":"password123"}' \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
-curl -s "$B/notes" -H "Authorization: Bearer $TOK_B"
-
-# 6) Ada deletes the note, then retrieves its full audit trail
-curl -s -X DELETE $B/notes/$NID -H "Authorization: Bearer $TOK_A" -o /dev/null
-curl -s "$B/notes/$NID/history" -H "Authorization: Bearer $TOK_B"
-```
-</details>
-
-## Quick start (no Docker)
-
-Use a local ClickHouse 26.3 LTS server, [uv](https://docs.astral.sh/uv/), and
-[Bun](https://bun.sh). For API overrides, copy `api/.env.example` to `api/.env`.
-
-```bash
-# API (in api/)
-cd api
-uv venv && source .venv/bin/activate
-uv pip install -r requirements-dev.txt
-# Defaults target http://localhost:8123 with user `notes`/`notes`;
-# adjust the CLICKHOUSE_* vars in .env if yours differs.
-uvicorn main:app --reload
-
-# UI (in ui/)
-cd ../ui && bun install && bun run dev   # http://localhost:3000, proxies /api → :8000
-```
-
-## Running the tests
-
-The backend suite runs mainly HTTP integration tests against **real ClickHouse**
-using a disposable `notes_test` database. Run from the repository root:
-
-```bash
-docker compose up -d --wait clickhouse
-uv run --no-project --with-requirements api/requirements-dev.txt pytest api/tests
-```
-
-See [what the backend tests prove](./knowledge-base/09-backend-testing.md) for
-regressions covered and how to run image tests against real MinIO.
-
-**Verified:** 53 backend tests passed with real ClickHouse; the suite also
-passed with real MinIO instead of the default in-memory storage substitute.
-The tests pin down the parallel-request 500 caused by shared ClickHouse
-sessions, check that search never returns a stale or deleted revision, and
-confirm that a revoked teammate can't use a previously issued image link.
-The search test also checks ClickHouse's query log for actual index use.
-
----
-
-## Project structure
-
-The backend lives in `api/` (organized **routes → services → models**, with
-`main.py` at its top level) and the demo frontend in `ui/`:
-
-```
-├── api/                   # the FastAPI backend
-│   ├── main.py            #   app entry point: lifespan, /healthz, error mapping
-│   ├── config.py          #   environment-driven settings
-│   ├── database.py        #   ClickHouse client + query/insert helpers + init_db
-│   ├── errors.py          #   domain errors (raised by services, mapped to HTTP)
-│   ├── db/
-│   │   └── schema.sql     #   the append-only schema (executed idempotently)
-│   ├── models/            #   domain models (dataclasses) — one file per entity
-│   │   ├── user.py
-│   │   ├── team.py
-│   │   ├── team_member.py
-│   │   └── note.py        #   NoteRevision — one row of the note revision log
-│   ├── schemas/           #   Pydantic request/response schemas — per domain
-│   │   ├── auth.py
-│   │   ├── teams.py
-│   │   └── notes.py
-│   ├── services/          #   business logic (HTTP-free)
-│   │   ├── auth.py        #   JWT + bcrypt, register/login, current-user dep
-│   │   ├── teams.py       #   teams + membership/ownership rules (event log)
-│   │   └── notes.py       #   the revision log + the sharing/access rule
-│   ├── routes/            #   thin API routers (parse → call service → return)
-│   │   ├── auth.py        #   /auth/register, /auth/login, /auth/me
-│   │   ├── teams.py       #   /teams ...
-│   │   └── notes.py       #   /notes ... incl. /notes/{id}/history
-│   ├── tests/             #   pytest suite (real ClickHouse, notes_test db)
-│   ├── Dockerfile         #   API image (uv-managed virtualenv)
-│   ├── requirements.txt
-│   ├── requirements-dev.txt
-│   └── .env.example
-├── ui/                    # TypeScript demo UI (Vite + Bun, nginx in Docker)
-│   ├── src/               #   main.ts (views), api.ts (typed client), demo.ts, styles.css
-│   ├── Dockerfile         #   bun build → nginx serve + /api proxy
-│   └── nginx.conf
-├── knowledge-base/        # the "what we're building" docs (start here)
-├── CHANGELOG.md           # what changed, and when (orientation signal)
-└── docker-compose.yml     # clickhouse + minio + api + ui
-```
+For details that aren't needed to start the app, see the [local stack](./knowledge-base/08-local-stack.md) and [backend test guide](./knowledge-base/09-backend-testing.md).
 
 ## API at a glance
 
@@ -419,23 +262,10 @@ doesn't give us transactional saves across revisions. See the
 [architecture above](#backend-architecture) for the read paths.
 
 ### 2. The sharing & permissions model (ADR-1)
-How do small teams share notes without building a full permissions system? We
-compared:
-
-- **A.** Per-note sharing with individual users (a `note_shares` table) — most
-  flexible.
-- **B.** Team-level sharing via a **`team_id` on the note** (empty = personal) —
-  ✅ chosen.
-- **C.** Full RBAC with granular capabilities — most powerful.
-
-We went with **B**: a note is either *personal* (`team_id` empty, creator only)
-or *team-shared* (visible only to current members of that active team). It matches
-the scope ("small teams"), is **safe by default** (a note is private until
-explicitly shared), and replaces an entire permissions table with **one column**
-— which works even in an append-only world, because `team_id` is immutable for
-the life of a note (it's copied into every revision). The cost: you can't share a
-single note with just one teammate, or make a team note read-only for some
-members — both documented as non-goals.
+We chose team sharing instead of setting access person by person. A note is
+private to its creator unless they save it to a team. Current team members can
+read and edit it. Keeping the same team on every revision means older versions
+follow the same access rule.
 
 ### 3. Stateless JWT authentication (ADR-4)
 Signed tokens let API replicas authenticate requests without sharing session
@@ -443,54 +273,34 @@ state. We accepted that simpler infrastructure in exchange for not being able
 to revoke individual tokens early. See the
 [authentication flow above](#authentication-hashed-passwords-and-signed-tokens).
 
+### 4. Keep business rules in services and queries explicit (ADR-3, ADR-5)
+Routes translate HTTP requests and responses; services own rules such as note
+visibility so endpoints don't implement them independently. We use the official
+ClickHouse client and explicit SQL instead of an ORM so readers can see how each
+query selects current state and preserves history.
+
+### 5. Keep the editor, history, and merge in the same workspace
+Reading an older revision doesn't change the current note. Comparing two saved
+drafts opens a draft in the document editor, and saving records both sources.
+The editor shows formatting as you type, but stores Markdown and saves private
+image references and captions in the revision. See the
+[workspace guide](./knowledge-base/05-workspace-ui.md).
+
 ---
 
-## What we'd change / next steps
+## Next step: run it on AWS
 
-Honest reflection — what we'd do differently or add given more time:
+- Add employee sign-in through AWS IAM Identity Center (AWS SSO). Keep note
+  access governed by the app’s existing team memberships.
+- Run the containers on Amazon ECS. Expose the web app over HTTPS and keep the
+  database and image storage private. Put ordinary settings, such as service
+  addresses, in the ECS task definition.
+- Store credentials and signing keys as encrypted values in AWS Systems Manager
+  Parameter Store. Reference them from the task definition instead of putting
+  secret values in it.
 
-- **Company deployment with private S3.** Keep MinIO for local development and
-  add explicit backend, bucket, and region settings for production. A checked-in
-  env template would list deploy inputs; a secret manager would supply JWT and
-  database secrets. An ECS task role or EKS pod identity would give the API
-  temporary credentials scoped to its bucket and note prefix. Engineers would
-  use AWS IAM Identity Center (AWS SSO) to deploy, not to pass their credentials
-  to the container. [Read the deployment plan](./knowledge-base/10-deployment-next-steps.md).
-- **Safe concurrent saves.** Enforce a unique, ordered revision per note and
-  define what happens when an edit races with another edit or a delete. Test
-  those cases separately from the parallel-read regressions already covered.
-- **Schema versioning for ClickHouse.** The app executes `api/db/schema.sql`
-  idempotently at startup, which is fine for greenfield but doesn't manage schema
-  *evolution*. A real project needs a versioned DDL strategy (numbered migration
-  files + a schema_version tracker table), since `ALTER` on `ReplacingMergeTree`
-  has real rules.
-- **Current-state read model.** Today, note listings select the latest
-  revision per note from the log. We'd test a separate current-state table fed
-  by a materialized view, so browsing needn't revisit every stored revision.
-  [ClickHouse scalability](./knowledge-base/06-clickhouse-scalability.md) explains
-  what to measure before switching reads.
-- **Retention and permanent purge.** Define how long history should stay
-  available, then implement cleanup for old ClickHouse revisions and MinIO
-  objects no retained revision references. Preserve the latest state or
-  deletion marker so cleanup can't resurrect a note, and document when
-  purged data also ages out of backups.
-- **Real token revocation / logout.** Stateless JWTs can't be revoked. We'd add a
-  **short-lived access token + refresh token** pair, and/or a **denylist** (e.g. in
-  Redis) checked at verification, so users can actually log out.
-- **Pagination on list endpoints.** `/notes` and `/teams` currently return
-  everything a user can see. We'd add `?limit=`/`?offset=` (ClickHouse handles
-  `LIMIT`/`OFFSET` natively) before data grows large.
-- **Hardening & security.** Add **rate limiting** (especially on register/login),
-  enforce **HTTPS**, and consider stricter password policy than `min_length=8`.
-- **Search ranking.** The ClickHouse text index matches whole words with `?q=`;
-  results are still ordered by last edit rather than relevance.
-- **Per-note granularity (if required).** If the product needs read-only team
-  members or sharing a note with a single person, we'd extend the model with a
-  `note_shares` event table *on top of* the current team model — B is a good
-  foundation for that.
-- **CI & observability.** A **GitHub Actions** workflow running `pytest` (with a
-  ClickHouse service) + a lint pass, plus **structured logging** and
-  **Prometheus metrics** for real observability.
+See the [deployment plan](./knowledge-base/10-deployment-next-steps.md) for details.
+This is proposed work, not a requirement for running locally.
 
 ---
 

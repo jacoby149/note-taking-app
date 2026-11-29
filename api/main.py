@@ -53,7 +53,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=__version__,
-    description="Nothing Notes — git for notes: an append-only, team note-taking API where every edit and deletion stays in the revision log.",
+    description="A team note-taking API with private and shared notes, attributed revision history, and explicit merges of saved drafts.",
     lifespan=lifespan,
 )
 

@@ -11,10 +11,8 @@ docs are organized, and
 [`ai-pack/ai-use-theory/`](../ai-pack/ai-use-theory/README.md) for the working
 method (orient → generate → compare → repair).
 
-**Nothing Notes** ("git for notes") is a backend for a note-taking service aimed
-at **small teams who need a place to capture, organize, and share notes** —
-with a durable, attributed revision log that makes every edit and deletion
-recoverable. See the
+**Nothing Notes** gives **small teams one place to capture, organize, and share
+notes**, with an attributed revision history they can read and build on. See the
 [business case](./business-case/README.md) for the "why". This repo contains
 the **REST API** (FastAPI), the **demo UI** (TypeScript), and the infrastructure
 to run them (Docker Compose, ClickHouse, and MinIO).
@@ -47,8 +45,8 @@ deleted ones — is always available (the audit trail).
 | [07-note-search.md](./07-note-search.md) | How the inverted index finds candidates without returning old or deleted revisions. |
 | [08-local-stack.md](./08-local-stack.md) | How Docker Compose wires nginx, FastAPI, ClickHouse, and private MinIO together. |
 | [09-backend-testing.md](./09-backend-testing.md) | How to run the backend suite, what it verifies, and the regressions it protects. |
-| [10-deployment-next-steps.md](./10-deployment-next-steps.md) | What we'd add for a company deployment: S3, deployment settings, and workload roles. |
-| [business-case/README.md](./business-case/README.md) | *Who is this for, and why do they stay?* The business case and the "git for notes" positioning. |
+| [10-deployment-next-steps.md](./10-deployment-next-steps.md) | The AWS deployment plan: employee single sign-on, ECS settings, and private storage. |
+| [business-case/README.md](./business-case/README.md) | *Whose problem does this solve?* The business case and the decisions behind it. |
 | [../CHANGELOG.md](../CHANGELOG.md) | *What changed, and when?* The record of notable changes (orientation signal). |
 
 ## Quick pointers to the code
@@ -66,15 +64,14 @@ The app is organized as **routes → services → models**:
 | Pydantic request/response schemas | `api/schemas/` (`auth`, `teams`, `notes`) |
 | Business logic (rules, queries, permission checks) | `api/services/` (`auth`, `teams`, `notes`) |
 | API route handlers (thin) | `api/routes/` (`auth`, `teams`, `notes`) |
-| Tests | `api/tests/` |
+| Tests | `api/tests/` ([test guide](./09-backend-testing.md)) |
 | Web UI (TypeScript demo, Vite + Bun, nginx in Docker) | `ui/` (`src/main.ts`, `src/api.ts`, `src/demo.ts`) |
 
 ## Running it locally
 
 ```bash
-docker compose up --build     # starts ClickHouse, MinIO, the API, and the UI
-# API is served at http://localhost:8000  (Swagger UI at /docs)
+docker compose up --build
 ```
 
-See the root [README.md](../README.md) for the full developer experience and a
-curl-based API walkthrough.
+Open the [web app](http://localhost:3000) or the
+[interactive API docs](http://localhost:8000/docs).

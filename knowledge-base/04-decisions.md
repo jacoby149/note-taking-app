@@ -23,8 +23,6 @@ shared).
   but not Bob.
 - **B. Team-level sharing via a `team_id` on the note** (what we built). A note is either personal or belongs to a team; sharing is
   all-or-nothing at the team boundary.
-- **C. Full RBAC** (roles, granular capabilities per note/team). Most powerful,
-  most complex.
 
 ### Decision
 **B.** A note carries a `team_id`. Empty ⇒ personal (creator only).
@@ -41,7 +39,6 @@ so the rule can never drift between versions of a note.
   accidental data leak.
 - Option A would be the "right" model if a user needed to share *a single note*
   with a subset of a team; that wasn't a requirement, so we didn't pay for it.
-- Option C is over-engineered for 2–10 person teams.
 
 ### Consequences
 - Personal notes are creator-only; team notes require current membership, even
@@ -89,30 +86,31 @@ log?
   entire life.
 
 ### Rationale
-- **The audit trail is free**, not bolted on: history is just "the table, without
-  `FINAL`". No dual writes, no sync between a state row and a log.
+- **The audit trail isn't bolted on.** History reads the saved revisions; the
+  current note reads the latest one. No dual writes or separate log to sync.
 - **Append-only fits the domain**: notes only accumulate; an immutable log is
   exactly right for "what did this note say when?".
 - **ClickHouse is built for this**: columnar, INSERT-optimized. Membership
   state uses the idiomatic `ReplacingMergeTree` + `FINAL` "state over history"
   pattern; notes use a plain durable log because their history *is* the
   product.
-- **Safe deletes by construction**: there is no `DELETE FROM` in the codebase, so
-  nothing is ever unrecoverable.
+- **Deletion preserves history**: deleting a note appends a record instead of
+  erasing saved versions. History remains readable to authorized users; putting
+  the note back into the Library isn't implemented yet.
 
 ### Consequences
 - ✅ Full, durable history of every note, including after deletion.
 - ✅ Pure INSERT workload — matches ClickHouse's strengths, no write amplification
   from updates.
 - ✅ Simple mental model: "state = latest event; history = the table".
-- ⚠️ We accept ClickHouse's trade-offs: no row-level transactions, `FINAL` costs
-  grow with history, and it's a heavier DB for classic OLTP. Fine at small-team
-  scale. Mitigations (materialized view for hot state, TTL retention) are in
-  README → What we'd change.
+- ⚠️ The log groups revisions by note ID, not by workspace. Browse still has to
+  resolve the latest revision per note, and reading the next revision number
+  before inserting doesn't serialize concurrent saves. See the
+  [scalability notes](./06-clickhouse-scalability.md) for measured behavior and
+  proposed read layouts.
 - ⚠️ **Tests now need a real ClickHouse** (there's no in-memory column store):
   `docker compose up -d clickhouse`, then `pytest` from `api/`, against an
-  isolated `notes_test`
-  database.
+   isolated `notes_test` database. See the [test setup](./09-backend-testing.md).
 - ⚠️ Schema evolution isn't managed by a tool — `api/db/schema.sql` is applied
   idempotently at startup; a versioned DDL strategy is the next step.
 
@@ -185,8 +183,7 @@ server-side session store.
 - ✅ Stateless, easy to scale, simple to implement.
 - ⚠️ **Token revocation is hard** with pure JWTs — once issued, a token is valid
   until it expires (24h default). If revocation/logout becomes a requirement,
-  we'd add a short-lived access token + refresh token pair and/or a denylist
-  (see README → What we'd change).
+  we'd add a short-lived access token + refresh token pair and/or a denylist.
 
 ---
 
@@ -206,7 +203,7 @@ Does an ORM fit ClickHouse?
   into.
 
 ### Decision
-**B.** `database.py` wraps `clickhouse-connect` (shared client, `query_rows` /
+**B.** `database.py` wraps `clickhouse-connect` (`query_rows` /
 `query_one` / `insert_row` helpers, schema bootstrap); services write explicit
 SQL (the `FINAL`/`ReplacingMergeTree` queries don't map cleanly onto ORM
 expressions) and construct `models/` dataclasses.

@@ -17,6 +17,8 @@ run, not a production deployment profile. The following is proposed work.
 flowchart LR
     Engineer["Engineer"] -->|"Sign in"| Identity["IAM Identity Center"]
     Identity -->|"Temporary human access"| Deploy["Deploy or troubleshoot"]
+    Employee["Employee"] -->|"Sign in"| Identity
+    Identity -->|"Employee single sign-on"| App["Nothing Notes"]
     API["FastAPI container"] -->|"Request temporary credentials"| Role["Task or pod IAM role"]
     Role -->|"Short-lived credentials"| API
     API -->|"Read and write approved note objects"| Bucket[("Private S3 bucket")]
@@ -35,16 +37,15 @@ flowchart LR
    [Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html)
    (or the company's existing IAM roles for service accounts setup). The SDK
    obtains and refreshes temporary role credentials; no static AWS access keys
-   in images, env files, or shared volumes. AWS IAM Identity Center (formerly
-   AWS SSO) is for **people** deploying or troubleshooting, not the workload's
-   identity or the app's own login system.
-3. **Document the deployment inputs.** Add a checked-in example env file with
-   placeholder values and a deploy configuration that explicitly maps them
-   into the container. Document required values and precedence. Keep ordinary
-   settings such as backend, bucket, region, ClickHouse host, and log level in
-   deployment config. Inject the JWT signing secret and database credentials
-   from the platform's secret manager. Fail startup clearly if the production
-   profile is incomplete rather than falling back to local defaults.
+   in images, env files, or shared volumes. Engineers use IAM Identity Center
+   (AWS SSO) to deploy and troubleshoot. Employee sign-in to Nothing Notes
+   would need its own integration; note access would still depend on team
+   membership in the app.
+3. **Put settings in the ECS task definition.** Set ordinary values such as
+   bucket, region, and ClickHouse host directly. Store the JWT signing key and
+   database credentials as encrypted values in AWS Systems Manager Parameter
+   Store and reference the parameters from the task definition's `secrets`
+   field. Fail startup if required production settings are missing.
 4. **Prove the deployment in staging.** Run a smoke test that uploads and
    reads through the API using only the workload role. Confirm the bucket is
    not public, the role cannot reach unrelated buckets or prefixes, and

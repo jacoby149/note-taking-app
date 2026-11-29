@@ -57,6 +57,13 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   search, backend regressions, and a proposed S3 deployment using AWS workload roles.
 - Clarified backend names and comments around note search, revision history,
   team membership, and image access without changing the API.
+- Replaced the Git analogy in the sign-in screen, workspace, and product docs
+  with copy about team notes and revision history.
+- Made Docker Compose the only README quick start and replaced the technical
+  wish list with a short AWS deployment plan.
+- Reworked the business case and presentation around the problem, the solution,
+  and the decisions behind saved history, sharing, and merges. Enlarged slide
+  text, simplified the layouts, and refreshed the PDF.
 - Removed the Library’s **Compare notes** action. Diffs are available only
   within a note’s revision history.
 - Creating a note, editing its latest or older revision, and finishing a
@@ -72,8 +79,7 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
 - Team notes now require current membership, including for the note author.
 - **Rebranded to Nothing Notes** (the product name introduced in the merged
   business case): UI now uses the logo lockup (auth screen, boot screen,
-  favicon), the brand palette (cream paper, charcoal ink, indigo merge path),
-  and the tagline "Git for notes. When edits collide, bring them together."
+  favicon) and the brand palette (cream paper, charcoal ink, indigo merge path).
 - API `title`/`description` (Swagger) now read "Nothing Notes"; log and file
   headers updated. Docs (knowledge base, CHANGELOG, deck title) aligned.
 
