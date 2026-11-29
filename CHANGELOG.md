@@ -52,6 +52,9 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   the behavior (suite is now 39 tests).
 
 ### Changed
+- Browsing one team uses a team-first ClickHouse projection when available.
+  Existing unprojected data stays readable, and note history and permissions
+  are unchanged.
 - Added short docstrings throughout the backend, including models and tests.
 - Documented the Compose stack, authentication, soft deletion, ClickHouse note
   search, backend regressions, and a proposed S3 deployment using AWS workload roles.

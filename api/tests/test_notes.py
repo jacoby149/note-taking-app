@@ -105,6 +105,73 @@ def test_get_missing_note_404(client):
 # --- Listing ---------------------------------------------------------------- #
 
 
+def test_team_library_handles_old_and_projected_parts(client, _ch):
+    """Existing data stays visible, newer edits win, and deletes don't expose old versions."""
+    owner = _register(client, "owner@example.com")
+    member = _register(client, "member@example.com")
+    team_id = _make_team(client, owner)["id"]
+    member_id = client.get("/api/v1/auth/me", headers=member).json()["id"]
+    assert client.post(
+        f"/api/v1/teams/{team_id}/members", json={"email": "member@example.com"}, headers=owner
+    ).is_success
+    params = {"team_id": team_id}
+    _ch.command("SYSTEM STOP MERGES notes")
+    try:
+        _ch.command("ALTER TABLE notes DROP PROJECTION team_current_notes")
+        saved = []
+        for title in ("Edit me", "Delete me", "Keep me"):
+            created = client.post("/api/v1/notes", json={"title": title, "team_id": team_id}, headers=owner)
+            assert created.status_code == 201, created.text
+            saved.append(created.json()["id"])
+        projection_ddl = next(s for s in schema_statements() if "ADD PROJECTION" in s)
+        _ch.command(projection_ddl)
+        _ch.command(projection_ddl)  # Restarting after an upgrade is safe.
+        assert len(client.get("/api/v1/notes", params=params, headers=member).json()) == 3
+
+        edited, deleted, kept = saved
+        assert client.put(f"/api/v1/notes/{edited}", json={"title": "New title"}, headers=member).status_code == 200
+        assert client.delete(f"/api/v1/notes/{deleted}", headers=owner).status_code == 204
+        listing = client.get("/api/v1/notes", params=params, headers=member)
+        assert listing.status_code == 200, listing.text
+        assert [(row["id"], row["title"]) for row in listing.json()] == [(edited, "New title"), (kept, "Keep me")]
+        assert len(client.get(f"/api/v1/notes/{deleted}/history", headers=member).json()) == 2
+
+        assert client.delete(f"/api/v1/teams/{team_id}/members/{member_id}", headers=owner).status_code == 204
+        assert client.get("/api/v1/notes", params=params, headers=member).status_code == 403
+    finally:
+        _ch.command("SYSTEM START MERGES notes")
+    _ch.command("ALTER TABLE notes MATERIALIZE PROJECTION team_current_notes SETTINGS mutations_sync = 1")
+    assert client.get("/api/v1/notes", params=params, headers=owner).json() == listing.json()
+
+
+def test_team_library_query_uses_projection_and_prunes_other_teams(_ch):
+    """Check the exact app query, not a simplified stand-in for its plan."""
+    _ch.command("""
+        INSERT INTO notes (note_id, revision, event, title, team_id)
+        SELECT toString(number % 50000), toInt64(intDiv(number, 50000) + 1),
+               'updated', 'Seeded note', concat('team-', toString(number % 100))
+        FROM numbers(500000)
+    """)
+    parameters = {"team_id": "team-1", "deleted_event": "deleted"}
+    sql = note_service._TEAM_LIBRARY_SQL
+    result = _ch.query(sql, parameters=parameters)
+    assert len(result.result_rows) == 500
+    assert {row[2] for row in result.result_rows} == {10}
+    plan = "\n".join(row[0] for row in _ch.query(
+        f"EXPLAIN indexes = 1, projections = 1 {sql}", parameters=parameters
+    ).result_rows)
+    raw = _ch.query(sql, parameters=parameters, settings={"optimize_use_projections": 0})
+    raw_plan = "\n".join(row[0] for row in _ch.query(
+        f"EXPLAIN indexes = 1, projections = 1 {sql}", parameters=parameters,
+        settings={"optimize_use_projections": 0},
+    ).result_rows)
+    assert "ReadFromMergeTree (team_current_notes)" in plan, plan
+    assert "Granules: 1/" in plan, plan
+    assert result.result_rows == raw.result_rows
+    assert int(result.summary["read_rows"]) * 10 < int(raw.summary["read_rows"])
+    print(f"Team Library rows read: {raw.summary['read_rows']} → {result.summary['read_rows']}\n{plan}\n{raw_plan}")
+
+
 def test_list_notes_personal_and_team(client):
     """An unfiltered list includes both personal notes and accessible team notes."""
     owner_headers = _register(client, "a@b.com")
@@ -431,6 +498,7 @@ def test_legacy_history_does_not_guess_update_actor_or_base(client, _ch):
     """Leave missing editor and source information unknown on old revisions."""
     author = _register(client, "a@b.com", "Alice Author")
     note = client.post("/api/v1/notes", json={"title": "First"}, headers=author).json()
+    _ch.command("ALTER TABLE notes DROP PROJECTION team_current_notes")
     _ch.command(
         "ALTER TABLE notes DROP COLUMN actor_id, DROP COLUMN base_revision, DROP COLUMN merge_revision"
     )

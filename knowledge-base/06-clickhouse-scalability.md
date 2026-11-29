@@ -2,9 +2,9 @@
 
 A small team should be able to open this morning's notes just as quickly after
 a year of editing them. Opening one note and browsing a workspace are different
-workloads: **the revision log is organized for the first, not the second.**
-The goal isn't to replace that log; it's to keep routine reads from getting
-more expensive just because the team keeps its history.
+workloads. **The revision log is organized for point reads; a team-first
+projection now gives single-team browsing a second layout.** The log remains
+the source of truth for every revision.
 
 ## What happens when a team opens its notes
 
@@ -16,7 +16,8 @@ MergeTree primary index is sparse: the sort key lets it skip groups of rows
 | Path | What the current layout does | What makes it grow |
 | --- | --- | --- |
 | Open one note or its history | `notes` is sorted by `(note_id, revision)`. Filtering by note ID prunes unrelated granules. | Full history still returns every revision and body for that note. The UI loads history as soon as it opens a note, so opening a heavily edited note isn't a bounded read end to end. |
-| List a team's notes or “my notes” | Filters by owner/team, chooses the latest revision per note, hides tombstones, then sorts by last activity. Owner and team are not in the sort key. | Even a small workspace can scan unrelated notes on a shared instance, and the latest-revision step still works through that workspace's revisions. The response includes full bodies and has no page limit. |
+| List one team's notes without search | The `team_current_notes` projection groups aggregate snapshots by `(team_id, note_id)`. ClickHouse selects the team's range and merges partial states, then hides tombstones and sorts by activity. | Old parts without the projection still need raw reads. More live notes or parts can mean more work. The response includes full bodies and has no page limit. |
+| List “my notes” across scopes | Filters by owner/team on the revision log, chooses the latest revision per note, hides tombstones, then sorts by last activity. | Owner and team are not in the base sort key. Even a small workspace can scan unrelated notes on a shared instance. |
 | Search | The ClickHouse text index finds candidate note IDs within the user's scope. The query reads each candidate's latest revision and checks the words again, excluding tombstones and matches that occur only in history. | Selective terms narrow the current-state read. Common terms and matches in old revisions can still produce many candidates; parts without the index fall back to scanning. |
 | Membership and sign-in | `(team_id, user_id)` fits a point membership check. `FINAL` resolves the latest event. Listing by `user_id` alone doesn't have the leading team key; login by email doesn't have a matching sort key on `users`. | More memberships and accounts make these alternate lookup paths more expensive. A user-first membership lookup and an email lookup address different access patterns from note indexing. |
 | Save or soft-delete | Appends one full snapshot rather than rewriting old rows. | One synchronous insert per action can create many small parts at high write rates; full snapshots grow with edit count and body size. `max(revision) + 1` is a separate read before the insert and does not serialize concurrent edits and deletes. |
@@ -26,7 +27,37 @@ Source: [schema](../api/db/schema.sql), [note queries](../api/services/notes.py)
 [auth queries](../api/services/auth.py). For tokenization, candidate selection,
 and index backfill, see [how notes search works](./07-note-search.md).
 
+## Backfill the team projection on an existing database
+
+Startup adds the projection definition without rewriting existing data. New
+parts carry it; older parts stay readable, and the same query can combine raw
+rows with projected states. To build it for existing parts on the local stack:
+
+```bash
+docker compose exec clickhouse clickhouse-client --user notes --password notes \
+  --database notes --query 'ALTER TABLE notes MATERIALIZE PROJECTION team_current_notes'
+```
+
+This is a background mutation and uses disk and CPU. For a large database,
+schedule it during a quiet period. It doesn't change note history. The
+projection stores full snapshot state to keep the existing list response;
+measure its storage and write cost on the real workload.
+
 ## What ClickHouse actually pruned
+
+On ClickHouse **26.3**, the exact single-team API query returned the same 500
+notes with and without `team_current_notes`. The fixture had 50,000 notes with
+10 revisions each across 100 teams in one part:
+
+| Query layout | Granules selected | Rows read |
+| --- | ---: | ---: |
+| Base revision log | 62 / 62 | 500,000 |
+| Team-first projection | 1 / 62 | 8,192 |
+
+This is a test of pruning, not production latency or throughput. One granule
+is not guaranteed when a team is larger or its data spans more parts.
+
+### Earlier measurements without the projection
 
 Before the text index, on ClickHouse **24.8.14.39**, a synthetic dataset
 of **100,000 notes × 10 revisions across 100 teams** landed in one part.
@@ -83,17 +114,11 @@ would keep the snapshot up to date.
    then note ID. Pagination bounds the response, **not** the existing log
    scan; pushing a cursor into the raw revisions before resolving latest state
    could return an older version of a note.
-2. **Give browse a current-state read model.** Keep the `(note_id, revision)`
-   log for history. Maintain one logical current record per note with a lookup
-   keyed by scope (personal owner or team). Keep visibility and the latest
-   deletion state with that record. Filter tombstones only after resolving the
-   latest version; otherwise an old live record can reappear. A ClickHouse
-   materialized view can feed that model, but it doesn't serialize writes or
-   guarantee one physical row per note before merges. If using
-   `ReplacingMergeTree`, use an immutable replacement key and a deterministic
-   version; don't put mutable `occurred_at` in the replacement key. Verify
-   freshness and rebuild behavior before switching readers. Any permanent
-   purge must cover both the log and derived data.
+2. **Measure the team projection before generalizing it.** Compare single-team
+   reads with and without projected parts, and vary the active parts as well as
+   the number of other teams and revisions. The projection does not order by
+   activity; very large teams may still need a separate paged current-note
+   layout. Combined browsing and search need their own measurements.
 3. **Measure before adding more indexes or nodes.** Once reads are bounded,
    measure whether moving the text index to a current-state model helps and whether
    user-first membership or email lookup warrants a second layout. Watch
