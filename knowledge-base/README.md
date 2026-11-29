@@ -26,15 +26,18 @@ who need a place to capture, organize, and share notes**. This repo contains onl
 
 ## Quick pointers to the code
 
+The app is organized as **routes → services → models**:
+
 | Concern | Where it lives |
 | --- | --- |
-| App entry point | `app/main.py` |
-| Configuration | `app/config.py` |
-| Database engine + session | `app/database.py` |
-| ORM models | `app/models.py` |
-| Pydantic request/response schemas | `app/schemas.py` |
-| Auth (JWT + password hashing) | `app/auth.py` |
-| Route handlers | `app/routers/` |
+| App entry point (top level) | `main.py` |
+| Configuration | `config.py` |
+| Database engine + session | `database.py` |
+| Domain errors (mapped to HTTP in `main.py`) | `errors.py` |
+| ORM models — one file per table | `models/` (`user`, `team`, `team_member`, `note`) |
+| Pydantic request/response schemas | `schemas/` (`auth`, `teams`, `notes`) |
+| Business logic (rules, queries, permission checks) | `services/` (`auth`, `teams`, `notes`) |
+| API route handlers (thin) | `routes/` (`auth`, `teams`, `notes`) |
 | Tests | `tests/` |
 
 ## Running it locally

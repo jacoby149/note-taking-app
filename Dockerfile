@@ -12,8 +12,12 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy the application.
-COPY app ./app
+# Copy the application (top-level modules + packages).
+COPY main.py config.py database.py errors.py ./
+COPY models/ ./models/
+COPY schemas/ ./schemas/
+COPY services/ ./services/
+COPY routes/ ./routes/
 
 # Run as a non-root user.
 RUN useradd -m appuser && chown -R appuser:appuser /app
@@ -25,4 +29,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=5 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status==200 else 1)"
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

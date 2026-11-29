@@ -1,7 +1,7 @@
 """FastAPI application entry point.
 
 Run locally (with Docker):  docker compose up --build
-Run the app directly:        uvicorn app.main:app --reload
+Run the app directly:        uvicorn main:app --reload
 """
 
 import logging
@@ -11,10 +11,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from . import __version__
-from .config import settings
-from .database import engine, init_db
-from .routers import auth, notes, teams
+from config import settings
+from database import engine, init_db
+from errors import AppError
+from routes import api_router
+
+__version__ = "0.1.0"
 
 logger = logging.getLogger("port_of_spain")
 
@@ -53,15 +55,21 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.include_router(auth.router, prefix=settings.api_v1_prefix)
-app.include_router(teams.router, prefix=settings.api_v1_prefix)
-app.include_router(notes.router, prefix=settings.api_v1_prefix)
+app.include_router(api_router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/healthz", tags=["ops"])
 def healthz() -> dict:
     """Liveness probe (no auth)."""
     return {"status": "ok"}
+
+
+@app.exception_handler(AppError)
+async def domain_error_handler(request: Request, exc: AppError) -> JSONResponse:
+    """Map expected domain errors (raised by services) to their HTTP responses."""
+    return JSONResponse(
+        status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers
+    )
 
 
 @app.exception_handler(Exception)

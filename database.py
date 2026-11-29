@@ -1,4 +1,4 @@
-"""Database engine and session factory.
+"""Database engine, session factory, and the declarative base.
 
 The engine is built from `settings.database_url`. The same ORM works against
 Postgres (production/Docker) and SQLite (tests), which is what lets the test
@@ -6,15 +6,17 @@ suite run with no external services.
 """
 
 from collections.abc import Iterator
+from typing import Annotated
 
+from fastapi import Depends
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from .config import settings
+from config import settings
 
 
 class Base(DeclarativeBase):
-    """Declarative base for all ORM models."""
+    """Declarative base for all ORM models (see `models/`)."""
 
 
 def _make_engine(url: str):
@@ -39,6 +41,10 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
+# Convenience shortcut for use in route signatures.
+DbSession = Annotated[Session, Depends(get_db)]
+
+
 def init_db() -> None:
     """Create tables that don't exist yet.
 
@@ -46,7 +52,6 @@ def init_db() -> None:
     schema *evolution*. The plan is to adopt Alembic for migrations (see the
     knowledge base, ADR-2).
     """
-    # Import models so they're registered on Base.metadata before create_all.
-    from . import models  # noqa: F401
+    import models  # noqa: F401  — importing registers the models on Base.metadata
 
     Base.metadata.create_all(bind=engine)

@@ -99,7 +99,7 @@ pip install -r requirements-dev.txt
 
 # Use a local SQLite database for a dependency-free run
 export DATABASE_URL="sqlite:///./dev.db"
-uvicorn app.main:app --reload
+uvicorn main:app --reload
 ```
 
 ## Running the tests
@@ -120,25 +120,33 @@ pytest
 
 ## Project structure
 
+The app is organized **routes → services → models**, with `main.py` at the top
+level:
+
 ```
+├── main.py                # app entry point: lifespan, /healthz, error mapping
+├── config.py              # environment-driven settings
+├── database.py            # engine, session factory, declarative base
+├── errors.py              # domain errors (raised by services, mapped to HTTP)
+├── models/                # SQLAlchemy ORM models — one file per table
+│   ├── user.py
+│   ├── team.py
+│   ├── team_member.py
+│   └── note.py
+├── schemas/               # Pydantic request/response schemas — per domain
+│   ├── auth.py
+│   ├── teams.py
+│   └── notes.py
+├── services/              # business logic (HTTP-free)
+│   ├── auth.py            # JWT + bcrypt, register/login, current-user dep
+│   ├── teams.py           # teams + membership/ownership rules
+│   └── notes.py           # notes + the sharing/access rule
+├── routes/                # thin API routers (parse → call service → return)
+│   ├── auth.py            # /auth/register, /auth/login, /auth/me
+│   ├── teams.py           # /teams ...
+│   └── notes.py           # /notes ...
+├── tests/                 # pytest suite (SQLite in-memory, no Docker)
 ├── knowledge-base/        # the "what we're building" docs (start here)
-│   ├── README.md
-│   ├── 01-requirements.md
-│   ├── 02-architecture.md
-│   ├── 03-api-spec.md
-│   └── 04-decisions.md    # ADRs
-├── app/
-│   ├── main.py            # FastAPI app, lifespan, health, error handler
-│   ├── config.py          # environment-driven settings
-│   ├── database.py        # engine, session factory, init_db
-│   ├── models.py          # SQLAlchemy ORM models
-│   ├── schemas.py         # Pydantic request/response schemas
-│   ├── auth.py            # JWT + bcrypt + access-control helpers
-│   └── routers/
-│       ├── auth.py        # /auth/register, /auth/login, /auth/me
-│       ├── teams.py       # /teams ...
-│       └── notes.py       # /notes ...
-├── tests/                 # pytest suite (SQLite in-memory)
 ├── Dockerfile
 ├── docker-compose.yml
 ├── requirements.txt
@@ -221,9 +229,6 @@ Honest reflection — what we'd do differently or add given more time:
 - **Pagination on list endpoints.** `/notes` and `/teams` currently return
   everything a user can see. We'd add `?limit=`/`?cursor=` (keyset pagination)
   before data grows large.
-- **Introduce a service layer.** Handlers talk to the ORM directly today (ADR-3).
-  That's clean at this size, but if business rules get reused across many
-  endpoints we'd pull them into a service layer to avoid duplication.
 - **Hardening & security.** Add **rate limiting** (especially on register/login),
   enforce **HTTPS**, set secure cookie/header policies, and consider a
   **CSP**. Password policy could be stricter than `min_length=8`.

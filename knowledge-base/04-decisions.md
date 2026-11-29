@@ -91,34 +91,44 @@ We had to pick a database to run under Docker, and a way to evolve the schema.
 
 ---
 
-## ADR-3 — App layering (no separate service layer)
+## ADR-3 — App layering: routes → services → models
 
-**Status:** Accepted
+**Status:** Accepted (revised)
 
 ### Context
-How much separation do we put between the HTTP layer and the data layer?
+How do we separate the HTTP layer from business logic and storage? The project
+is expected to grow (more entities, more rules), so the structure should scale
+and stay easy to navigate.
 
 ### Options considered
-- **A. Router → Service → Repository** (three layers, full separation).
-- **B. Router → ORM + small helper functions** (what we built).
+- **A. Routes call the ORM directly** — handlers contain queries and permission
+  checks inline (fewer files, logic close to the endpoint).
+- **B. routes/ → services/ → models/** — a dedicated business-logic layer, with
+  folders per concern and `main.py` at the top level.
 
 ### Decision
-**B.** Routers validate input and call the ORM directly, using small,
-single-responsibility helpers (e.g., permission checks, query builders).
+**B.**
+- `routes/` — thin HTTP handlers: parse input, call a service, serialize out.
+- `services/` — all business logic (queries, the sharing rule, ownership
+  checks). Services are **HTTP-free**: they raise domain errors
+  (`errors.py`), which `main.py` maps to status codes.
+- `models/` — one file per table. `schemas/` — one file per resource (the API
+  contract). `main.py`, `config.py`, `database.py`, `errors.py` sit at the top
+  level.
 
 ### Rationale
-- At this scale (4 entities, ~12 endpoints) a formal service/repository layer
-  would add indirection without a real payoff — it would mostly *move* code,
-  not *clarify* it.
-- Keeping the logic close to the route makes each endpoint self-contained and
-  easy to read top-to-bottom.
-- We **did** centralize the non-trivial bit (access control) into one helper so
-  it's defined once and tested in one place.
+- Business rules (especially the sharing/permission model from ADR-1) are
+  defined **once**, in `services/`, and are testable without any HTTP.
+- Routes stay trivially readable: each handler is "parse → call → return".
+- Folders-per-domain scale cleanly: adding a new entity means a new file in each
+  of `models/`, `schemas/`, `services/`, `routes/` — no giant files to grow.
+- Keeping `main.py` at the top level makes the entry point obvious.
 
 ### Consequences
-- ✅ Fewer files, faster to navigate, nothing hidden.
-- ⚠️ If the domain grows (business rules reused across many endpoints), we'd
-  introduce a service layer so that logic isn't duplicated across routers.
+- ✅ Clear ownership per layer; services unit-testable; fast to navigate.
+- ⚠️ Slightly more indirection for very small endpoints — an acceptable price
+  for a codebase that is meant to grow.
+- ⚠️ More files; the folder structure is a convention the team should keep.
 
 ---
 
