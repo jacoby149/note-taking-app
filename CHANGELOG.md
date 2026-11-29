@@ -6,6 +6,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This file is o
 of the repo's orientation signals (knowledge base ↔ code ↔ changelog, per the AI
 Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code.
 
+## [Unreleased] · Web UI demo + toolchain
+
+### Added
+- **TypeScript demo UI** (`ui/`) — Vite + TypeScript (strict), no framework:
+  auth (sign in / create account), notes list with search + team filter, note
+  editor, note detail with the **full revision-history timeline**, teams with
+  member management, toasts, and a modal for the demo scenario.
+- **"▶ Run the demo" scenario** — one click signs two demo users in (Ada &
+  Grace), creates the "Demo Crew" team, adds you + Grace to it, writes a shared
+  note, edits it across both accounts, then writes and **deletes** a second
+  note — and lands you on the audit trail.
+- **Deleted-note view** — opening a deleted note shows a "nothing was lost"
+  banner plus its entire history (the back-pedaling experience).
+- **`ui` service in docker-compose** — nginx on **:3000** serving the built UI
+  and proxying `/api/` to FastAPI (same-origin, no CORS).
+
+### Changed
+- **API moved into an `api/` subfolder**, symmetric with `ui/` (code, tests,
+  `db/`, requirements, Dockerfile, `.env.example` all live under `api/` now).
+  Compose build context updated; run commands are `cd api && uvicorn main:app`
+  and `cd ui && bun run dev`.
+- `notes` table is now a **plain `MergeTree` durable log** instead of
+  `ReplacingMergeTree` (whose background merges physically drop superseded
+  revisions — which would have eaten the audit trail; verified empirically).
+  Current state is derived with `ORDER BY revision DESC LIMIT 1` /
+  `LIMIT 1 BY note_id` instead of `FINAL`.
+- Toolchain: **Bun** for the UI (`bun install` / `bun run build`, `oven/bun` in
+  Docker) and **uv** for Python (`uv venv` / `uv pip install`, pinned
+  `ghcr.io/astral-sh/uv` in the API image).
+- README quick starts updated (uv + bun), docs updated for the UI and the
+  notes-engine change (ADR-2 revised).
+
 ## [Unreleased] — PR #1 · backend for the team note-taking service
 
 ### Added

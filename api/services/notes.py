@@ -45,7 +45,13 @@ def _check_access(db: DbClient, user: User, note: NoteRevision) -> None:
 
 
 def _latest_note(db: DbClient, note_id: str) -> NoteRevision | None:
-    row = query_one(db, "SELECT * FROM notes FINAL WHERE note_id = %(id)s LIMIT 1", {"id": note_id})
+    """The highest-revision row for a note. (`notes` is a plain MergeTree —
+    the durable log — so "latest" is a query, not a merge.)"""
+    row = query_one(
+        db,
+        "SELECT * FROM notes WHERE note_id = %(id)s ORDER BY revision DESC LIMIT 1",
+        {"id": note_id},
+    )
     return _to_revision(row) if row else None
 
 
@@ -122,22 +128,32 @@ def list_notes(
     """Current state of the user's personal notes plus notes from every team
     they belong to. Deleted (tombstoned) notes are excluded. Optional
     team filter and case-insensitive search over title + content."""
+    # Step 1 (inner): the LATEST revision of every note the user can see.
+    # `LIMIT 1 BY note_id` keeps one row per note — the current state.
+    # Step 2 (outer): drop tombstoned notes and apply the search — to the
+    # current state only, never to superseded revisions.
     if team_id is not None:
         if not is_team_member(db, user_id=user.id, team_id=team_id):
             raise PermissionDeniedError("You are not a member of that team")
-        sql = "SELECT * FROM notes FINAL WHERE team_id = %(t)s AND event != %(deleted)s"
-        params: dict = {"t": team_id, "deleted": NOTE_DELETED}
+        inner = "team_id = %(t)s"
+        params: dict = {"t": team_id}
     else:
-        sql = (
-            "SELECT * FROM notes FINAL"
-            " WHERE event != %(deleted)s"
-            " AND (created_by = %(u)s"
-            "      OR team_id IN ("
-            "          SELECT team_id FROM team_members FINAL"
-            "          WHERE user_id = %(u)s AND event = %(joined)s"
-            "      ))"
+        inner = (
+            "(created_by = %(u)s"
+            " OR team_id IN ("
+            "     SELECT team_id FROM team_members FINAL"
+            "     WHERE user_id = %(u)s AND event = %(joined)s"
+            " ))"
         )
-        params = {"u": user.id, "deleted": NOTE_DELETED, "joined": MEMBER_JOINED}
+        params = {"u": user.id, "joined": MEMBER_JOINED}
+
+    sql = (
+        "SELECT * FROM ("
+        f"   SELECT * FROM notes WHERE {inner}"
+        "   ORDER BY note_id, revision DESC LIMIT 1 BY note_id"
+        ") WHERE event != %(deleted)s"
+    )
+    params["deleted"] = NOTE_DELETED
 
     if q:
         sql += " AND (title ILIKE %(like)s OR content ILIKE %(like)s)"

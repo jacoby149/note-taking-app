@@ -1,16 +1,20 @@
 # Port of Spain Notes — API image
+# Dependencies are installed with uv (fast, reproducible) into a virtualenv.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    VIRTUAL_ENV=/app/.venv \
+    PATH="/app/.venv/bin:$PATH"
+
+# uv for fast, reproducible installs (pinned).
+COPY --from=ghcr.io/astral-sh/uv:0.11.17 /uv /usr/local/bin/uv
 
 WORKDIR /app
 
 # Install dependencies first for better layer caching.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN uv venv /app/.venv && uv pip install --no-cache -r requirements.txt
 
 # Copy the application (top-level modules + packages).
 COPY main.py config.py database.py errors.py ./

@@ -48,22 +48,23 @@ The app is organized as **routes → services → models**:
 
 | Concern | Where it lives |
 | --- | --- |
-| App entry point (top level) | `main.py` |
-| Configuration | `config.py` |
-| ClickHouse client + query/insert helpers | `database.py` |
-| Append-only schema (DDL) | `db/schema.sql` |
-| Domain errors (mapped to HTTP in `main.py`) | `errors.py` |
-| Domain models (dataclasses) — one file per entity | `models/` (`user`, `team`, `team_member`, `note`) |
-| Pydantic request/response schemas | `schemas/` (`auth`, `teams`, `notes`) |
-| Business logic (rules, queries, permission checks) | `services/` (`auth`, `teams`, `notes`) |
-| API route handlers (thin) | `routes/` (`auth`, `teams`, `notes`) |
-| Tests | `tests/` |
+| App entry point | `api/main.py` |
+| Configuration | `api/config.py` |
+| ClickHouse client + query/insert helpers | `api/database.py` |
+| Append-only schema (DDL) | `api/db/schema.sql` |
+| Domain errors (mapped to HTTP in `api/main.py`) | `api/errors.py` |
+| Domain models (dataclasses) — one file per entity | `api/models/` (`user`, `team`, `team_member`, `note`) |
+| Pydantic request/response schemas | `api/schemas/` (`auth`, `teams`, `notes`) |
+| Business logic (rules, queries, permission checks) | `api/services/` (`auth`, `teams`, `notes`) |
+| API route handlers (thin) | `api/routes/` (`auth`, `teams`, `notes`) |
+| Tests | `api/tests/` |
+| Web UI (TypeScript demo, Vite + Bun, nginx in Docker) | `ui/` (`src/main.ts`, `src/api.ts`, `src/demo.ts`) |
 
 ## Running it locally
 
 ```bash
-cp .env.example .env          # then edit secrets if you like
-docker compose up --build     # starts ClickHouse + the API
+cp api/.env.example api/.env  # then edit secrets if you like
+docker compose up --build     # starts ClickHouse + the API + the UI
 # API is served at http://localhost:8000  (Swagger UI at /docs)
 ```
 

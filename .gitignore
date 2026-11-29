@@ -228,3 +228,7 @@ __marimo__/
 *.db-journal
 # Alembic (when added)
 alembic/versions/__pycache__/
+# Node / Bun (UI)
+node_modules/
+# uv
+.uv/

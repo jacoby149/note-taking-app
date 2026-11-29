@@ -53,8 +53,11 @@ backend work.
   entire history**.
 - **List & search** — "my notes" returns your personal notes plus notes from every
   team you belong to; filter by team or full-text query.
-- **Operational** — `/healthz` liveness probe, clean JSON error handling, a Docker
-  image with a healthcheck, and a self-contained test suite.
+- **Web UI** — a TypeScript demo app (Vite + Bun) that exercises the whole API,
+  including a one-click **"Run the demo"** scenario that seeds two users, a team,
+  shared notes, and a deleted note — then lands on the audit trail.
+- **Operational** — `/healthz` liveness probe, clean JSON error handling, Docker
+  images with healthchecks, and a test suite.
 
 ## Tech stack
 
@@ -62,8 +65,10 @@ backend work.
 | --- | --- |
 | Framework | FastAPI + Uvicorn |
 | Validation / contracts | Pydantic v2 (`pydantic-settings`, `email-validator`) |
-| Database | ClickHouse 24 (append-only, `ReplacingMergeTree`) via the official `clickhouse-connect` client |
+| Database | ClickHouse 24 (append-only revision log) via the official `clickhouse-connect` client |
 | Auth | JWT (`PyJWT`) + bcrypt (`passlib`) |
+| Web UI | TypeScript + Vite (built with **Bun**), served by nginx which also proxies `/api` |
+| Tooling | **uv** (Python installs) and **Bun** (UI installs/builds), all wired into the Docker builds |
 | Packaging | Docker + Docker Compose |
 | Tests | `pytest` + FastAPI `TestClient` (against a real ClickHouse) |
 
@@ -74,14 +79,17 @@ backend work.
 Requires Docker with the Compose plugin.
 
 ```bash
-cp .env.example .env        # optional — safe local defaults are built in
+cp api/.env.example api/.env   # optional — safe local defaults are built in
 docker compose up --build
 ```
 
-That starts **ClickHouse** (`clickhouse`) and the **API** (`api`). The API waits
-for the database to be healthy, then creates its schema idempotently
-(`db/schema.sql`).
+That starts **ClickHouse** (`clickhouse`), the **API** (`api`), and the **Web UI**
+(`ui`). The API waits for the database to be healthy, then creates its schema
+idempotently (`api/db/schema.sql`).
 
+- **Web UI (the demo):** http://localhost:3000 — sign in (or create an account),
+  then hit **▶ Run the demo**. nginx proxies `/api` to FastAPI, so the UI is
+  same-origin (no CORS).
 - **API:** http://localhost:8000
 - **Swagger UI:** http://localhost:8000/docs
 - **OpenAPI JSON:** http://localhost:8000/openapi.json
@@ -132,26 +140,30 @@ curl -s "$B/notes/$NID/history" -H "Authorization: Bearer $TOK_B"
 
 ## Quick start (no Docker)
 
-You need a local ClickHouse server (any version ≥ 24).
+You need a local ClickHouse server (any version ≥ 24) and [uv](https://docs.astral.sh/uv/) + [Bun](https://bun.sh).
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-
+# API (in api/)
+cd api
+uv venv && source .venv/bin/activate
+uv pip install -r requirements-dev.txt
 # Defaults target http://localhost:8123 with user `notes`/`notes`;
 # adjust the CLICKHOUSE_* vars in .env if yours differs.
 uvicorn main:app --reload
+
+# UI (in ui/)
+cd ../ui && bun install && bun run dev   # http://localhost:3000, proxies /api → :8000
 ```
 
 ## Running the tests
 
-The suite runs against a **real ClickHouse** using its own `notes_test`
-database (a fresh schema is rebuilt before every test), so start the database
-first:
+The suite (in `api/tests/`) runs against a **real ClickHouse** using its own
+`notes_test` database (a fresh schema is rebuilt before every test), so start
+the database first:
 
 ```bash
 docker compose up -d clickhouse
-pip install -r requirements-dev.txt
+cd api && source .venv/bin/activate     # or: uv venv && uv pip install -r requirements-dev.txt
 pytest
 ```
 
@@ -163,40 +175,46 @@ pytest
 
 ## Project structure
 
-The app is organized **routes → services → models**, with `main.py` at the top
-level:
+The backend lives in `api/` (organized **routes → services → models**, with
+`main.py` at its top level) and the demo frontend in `ui/`:
 
 ```
-├── main.py                # app entry point: lifespan, /healthz, error mapping
-├── config.py              # environment-driven settings
-├── database.py            # ClickHouse client + query/insert helpers + init_db
-├── errors.py              # domain errors (raised by services, mapped to HTTP)
-├── db/
-│   └── schema.sql         # the append-only schema (executed idempotently)
-├── models/                # domain models (dataclasses) — one file per entity
-│   ├── user.py
-│   ├── team.py
-│   ├── team_member.py
-│   └── note.py            # NoteRevision — one row of the note revision log
-├── schemas/               # Pydantic request/response schemas — per domain
-│   ├── auth.py
-│   ├── teams.py
-│   └── notes.py
-├── services/              # business logic (HTTP-free)
-│   ├── auth.py            # JWT + bcrypt, register/login, current-user dep
-│   ├── teams.py           # teams + membership/ownership rules (event log)
-│   └── notes.py           # the revision log + the sharing/access rule
-├── routes/                # thin API routers (parse → call service → return)
-│   ├── auth.py            # /auth/register, /auth/login, /auth/me
-│   ├── teams.py           # /teams ...
-│   └── notes.py           # /notes ... incl. /notes/{id}/history
-├── tests/                 # pytest suite (real ClickHouse, notes_test db)
+├── api/                   # the FastAPI backend
+│   ├── main.py            #   app entry point: lifespan, /healthz, error mapping
+│   ├── config.py          #   environment-driven settings
+│   ├── database.py        #   ClickHouse client + query/insert helpers + init_db
+│   ├── errors.py          #   domain errors (raised by services, mapped to HTTP)
+│   ├── db/
+│   │   └── schema.sql     #   the append-only schema (executed idempotently)
+│   ├── models/            #   domain models (dataclasses) — one file per entity
+│   │   ├── user.py
+│   │   ├── team.py
+│   │   ├── team_member.py
+│   │   └── note.py        #   NoteRevision — one row of the note revision log
+│   ├── schemas/           #   Pydantic request/response schemas — per domain
+│   │   ├── auth.py
+│   │   ├── teams.py
+│   │   └── notes.py
+│   ├── services/          #   business logic (HTTP-free)
+│   │   ├── auth.py        #   JWT + bcrypt, register/login, current-user dep
+│   │   ├── teams.py       #   teams + membership/ownership rules (event log)
+│   │   └── notes.py       #   the revision log + the sharing/access rule
+│   ├── routes/            #   thin API routers (parse → call service → return)
+│   │   ├── auth.py        #   /auth/register, /auth/login, /auth/me
+│   │   ├── teams.py       #   /teams ...
+│   │   └── notes.py       #   /notes ... incl. /notes/{id}/history
+│   ├── tests/             #   pytest suite (real ClickHouse, notes_test db)
+│   ├── Dockerfile         #   API image (uv-managed virtualenv)
+│   ├── requirements.txt
+│   ├── requirements-dev.txt
+│   └── .env.example
+├── ui/                    # TypeScript demo UI (Vite + Bun, nginx in Docker)
+│   ├── src/               #   main.ts (views), api.ts (typed client), demo.ts, styles.css
+│   ├── Dockerfile         #   bun build → nginx serve + /api proxy
+│   └── nginx.conf
 ├── knowledge-base/        # the "what we're building" docs (start here)
-├── Dockerfile
-├── docker-compose.yml
-├── requirements.txt
-├── requirements-dev.txt
-└── .env.example
+├── CHANGELOG.md           # what changed, and when (orientation signal)
+└── docker-compose.yml     # clickhouse + api + ui
 ```
 
 ## API at a glance
@@ -233,15 +251,18 @@ These are the choices that were genuinely debatable. Full reasoning lives in the
 other way: the database is **ClickHouse** (a columnar, append-only store) and
 **every change is a new row**.
 
-- **Notes are a revision log.** `create` / each `update` / `delete` appends one
-  row to a `ReplacingMergeTree`, so the *latest revision per note* is the current
-  state (queried with `FINAL`) while **every historical revision stays on disk**.
-  That is the audit trail for free: `GET /notes/{id}/history` shows every
-  version — and even after a note is "deleted" (a `deleted` tombstone row), its
-  entire history is still retrievable. People can back-pedal through what their
-  notes used to say.
-- **Membership is an event log too** (`joined` / `left` rows; latest event wins),
-  and users/teams are immutable. There is no UPDATE or DELETE anywhere in the app.
+- **Notes are a durable revision log.** `create` / each `update` / `delete`
+  appends one row to a `MergeTree`, so the *latest revision per note* is the
+  current state (queried with `LIMIT 1 BY`) while **every historical revision
+  stays on disk, forever**. (We deliberately avoided `ReplacingMergeTree` here:
+  its background merges physically drop superseded revisions, which would eat
+  the audit trail.) That's the audit trail for free:
+  `GET /notes/{id}/history` shows every version — and even after a note is
+  "deleted" (a `deleted` tombstone row), its entire history is still
+  retrievable. People can back-pedal through what their notes used to say.
+- **Membership is an event log too** (`joined` / `left` rows on a
+  `ReplacingMergeTree`; latest event wins), and users/teams are immutable.
+  There is no UPDATE or DELETE anywhere in the app.
 - The trade-off we accepted: no transactional row-updates and a heavier data path
   for a classic OLTP workload — fine for small-team note volume, and it buys the
   full-history feature a row-store would require custom tables to fake.
@@ -278,7 +299,7 @@ address that.
 
 Honest reflection — what we'd do differently or add given more time:
 
-- **Schema versioning for ClickHouse.** The app executes `db/schema.sql`
+- **Schema versioning for ClickHouse.** The app executes `api/db/schema.sql`
   idempotently at startup, which is fine for greenfield but doesn't manage schema
   *evolution*. A real project needs a versioned DDL strategy (numbered migration
   files + a schema_version tracker table), since `ALTER` on `ReplacingMergeTree`
