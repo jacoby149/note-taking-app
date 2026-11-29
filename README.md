@@ -1,1 +1,1 @@
-# bluestaq-test
+# note-taking-app
