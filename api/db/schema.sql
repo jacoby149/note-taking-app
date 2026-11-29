@@ -79,3 +79,14 @@ ALTER TABLE notes ADD COLUMN IF NOT EXISTS merge_revision Nullable(Int64);
 ALTER TABLE notes ADD INDEX IF NOT EXISTS notes_text_idx
     extractAll(lowerUTF8(concat(title, ' ', content)), '[\\p{L}\\p{M}\\p{N}]+')
     TYPE text(tokenizer = array);
+
+-- Alternate layout for one team's Library. Each part stores an aggregate
+-- snapshot per note. Keep deletion events in the state so older parts cannot
+-- bring a deleted note back. Old parts remain readable without the projection.
+ALTER TABLE notes ADD PROJECTION IF NOT EXISTS team_current_notes (
+    SELECT team_id, note_id,
+        argMax(tuple(revision, event, title, content, created_by, created_at,
+                     occurred_at, actor_id, base_revision, merge_revision),
+               tuple(revision, event = 'deleted', occurred_at))
+    GROUP BY team_id, note_id
+);
