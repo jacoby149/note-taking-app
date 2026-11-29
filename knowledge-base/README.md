@@ -17,7 +17,7 @@ with a durable, attributed revision log that makes every edit and deletion
 recoverable. See the
 [business case](./business-case/README.md) for the "why". This repo contains
 the **REST API** (FastAPI), the **demo UI** (TypeScript), and the infrastructure
-to run them (Docker Compose + ClickHouse).
+to run them (Docker Compose, ClickHouse, and MinIO).
 
 The data layer is **append-only ClickHouse**: every edit and deletion is a new
 row in the note's revision log, so the full history of every note — including
@@ -44,6 +44,10 @@ deleted ones — is always available (the audit trail).
 | [04-decisions.md](./04-decisions.md) | *Why did we make the choices we made*? Our architecture decision records (ADRs). |
 | [05-workspace-ui.md](./05-workspace-ui.md) | How the workspace and revision browser are organized. |
 | [06-clickhouse-scalability.md](./06-clickhouse-scalability.md) | Which reads use the sort key, what grows with history, and how to verify improvements. |
+| [07-note-search.md](./07-note-search.md) | How the inverted index finds candidates without returning old or deleted revisions. |
+| [08-local-stack.md](./08-local-stack.md) | How Docker Compose wires nginx, FastAPI, ClickHouse, and private MinIO together. |
+| [09-backend-testing.md](./09-backend-testing.md) | How to run the backend suite, what it verifies, and the regressions it protects. |
+| [10-deployment-next-steps.md](./10-deployment-next-steps.md) | What we'd add for a company deployment: S3, deployment settings, and workload roles. |
 | [business-case/README.md](./business-case/README.md) | *Who is this for, and why do they stay?* The business case and the "git for notes" positioning. |
 | [../CHANGELOG.md](../CHANGELOG.md) | *What changed, and when?* The record of notable changes (orientation signal). |
 
@@ -68,8 +72,7 @@ The app is organized as **routes → services → models**:
 ## Running it locally
 
 ```bash
-cp api/.env.example api/.env  # then edit secrets if you like
-docker compose up --build     # starts ClickHouse + the API + the UI
+docker compose up --build     # starts ClickHouse, MinIO, the API, and the UI
 # API is served at http://localhost:8000  (Swagger UI at /docs)
 ```
 

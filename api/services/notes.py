@@ -1,10 +1,4 @@
-"""Note business logic — the append-only revision log (ADR-2) plus the
-sharing/access rule (ADR-1).
-
-Every create/update/delete appends one row to the `notes` revision log; the
-current state is the latest revision, and the full
-history — including the 'deleted' tombstone — is always queryable.
-"""
+"""Note access and revision history. Changes add new rows instead of rewriting old ones."""
 
 from datetime import datetime, timezone
 
@@ -14,25 +8,29 @@ from models import NoteRevision, new_id, utcnow
 from models.note import NOTE_CREATED, NOTE_DELETED, NOTE_UPDATED
 from models.team_member import MEMBER_JOINED
 from models.user import User
-from services.image_storage import validate_references
+from services.image_storage import validate_image_references
 from services.teams import get_active_team, is_team_member
 
 
-# Use the same Unicode word boundaries for the document and the query.
-# The document expression must match the index definition in db/schema.sql.
+# Split notes and queries into words the same way. The index in db/schema.sql
+# must use the same expression as _NOTE_WORDS.
 _WORD_PATTERN = r"'[\\p{L}\\p{M}\\p{N}]+'"
-_SEARCH_WORDS = f"extractAll(lowerUTF8(concat(title, ' ', content)), {_WORD_PATTERN})"
-_QUERY_WORDS = f"extractAll(lowerUTF8(%(q)s), {_WORD_PATTERN})"
-_SEARCH_MATCH = f"hasAllTokens({_SEARCH_WORDS}, {_QUERY_WORDS})"
+_NOTE_WORDS = f"extractAll(lowerUTF8(concat(title, ' ', content)), {_WORD_PATTERN})"
+_QUERY_WORDS = f"extractAll(lowerUTF8(%(search_query)s), {_WORD_PATTERN})"
+_MATCHES_SEARCH = f"hasAllTokens({_NOTE_WORDS}, {_QUERY_WORDS})"
 
 
 def _as_utc(value: datetime) -> datetime:
     # These columns are UTC, but the driver can return naive UTC datetimes.
     # Reinserting a naive one would interpret it in the API host's timezone.
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return (
+        value.replace(tzinfo=timezone.utc)
+        if value.tzinfo is None
+        else value.astimezone(timezone.utc)
+    )
 
 
-def _to_revision(row: dict) -> NoteRevision:
+def _revision_from_row(row: dict) -> NoteRevision:
     return NoteRevision(
         id=row["note_id"],
         revision=row["revision"],
@@ -49,7 +47,7 @@ def _to_revision(row: dict) -> NoteRevision:
     )
 
 
-def _check_access(db: DbClient, user: User, note: NoteRevision) -> None:
+def _require_note_access(db: DbClient, user: User, note: NoteRevision) -> None:
     """Personal notes belong to their creator; team notes require current membership."""
     if note.team_id is None:
         if note.created_by == user.id:
@@ -59,26 +57,25 @@ def _check_access(db: DbClient, user: User, note: NoteRevision) -> None:
     raise PermissionDeniedError("You do not have access to this note")
 
 
-def _latest_note(db: DbClient, note_id: str) -> NoteRevision | None:
-    """The highest-revision row for a note. (`notes` is a plain MergeTree —
-    the durable log — so "latest" is a query, not a merge.)"""
+def _find_latest_revision(db: DbClient, note_id: str) -> NoteRevision | None:
+    """Find the newest revision, including a deletion if there is one."""
     row = query_one(
         db,
-        "SELECT * FROM notes WHERE note_id = %(id)s ORDER BY revision DESC LIMIT 1",
-        {"id": note_id},
+        "SELECT * FROM notes WHERE note_id = %(note_id)s ORDER BY revision DESC LIMIT 1",
+        {"note_id": note_id},
     )
-    return _to_revision(row) if row else None
+    return _revision_from_row(row) if row else None
 
 
-def _next_revision(db: DbClient, note_id: str) -> int:
+def _next_revision_number(db: DbClient, note_id: str) -> int:
     return query_one(
         db,
-        "SELECT coalesce(max(revision), 0) + 1 AS next FROM notes WHERE note_id = %(id)s",
-        {"id": note_id},
-    )["next"]
+        "SELECT coalesce(max(revision), 0) + 1 AS next_revision FROM notes WHERE note_id = %(note_id)s",
+        {"note_id": note_id},
+    )["next_revision"]
 
 
-def _insert_revision(
+def _append_revision(
     db: DbClient,
     *,
     note_id: str,
@@ -88,34 +85,53 @@ def _insert_revision(
     content: str,
     team_id: str | None,
     created_by: str,
-    created_at,
-    occurred_at,
+    created_at: datetime,
+    occurred_at: datetime,
     actor_id: str,
     base_revision: int | None = None,
     merge_revision: int | None = None,
 ) -> NoteRevision:
-    insert_row(db, "notes", {
-        "note_id": note_id,
-        "revision": revision,
-        "event": event,
-        "title": title,
-        "content": content,
-        "team_id": team_id or "",
-        "created_by": created_by,
-        "created_at": created_at,
-        "occurred_at": occurred_at,
-        "actor_id": actor_id,
-        "base_revision": base_revision,
-        "merge_revision": merge_revision,
-    })
+    insert_row(
+        db,
+        "notes",
+        {
+            "note_id": note_id,
+            "revision": revision,
+            "event": event,
+            "title": title,
+            "content": content,
+            "team_id": team_id or "",
+            "created_by": created_by,
+            "created_at": created_at,
+            "occurred_at": occurred_at,
+            "actor_id": actor_id,
+            "base_revision": base_revision,
+            "merge_revision": merge_revision,
+        },
+    )
     return NoteRevision(
-        id=note_id, revision=revision, event=event, title=title, content=content,
-        team_id=team_id, created_by=created_by, created_at=created_at, occurred_at=occurred_at,
-        actor_id=actor_id, base_revision=base_revision, merge_revision=merge_revision,
+        id=note_id,
+        revision=revision,
+        event=event,
+        title=title,
+        content=content,
+        team_id=team_id,
+        created_by=created_by,
+        created_at=created_at,
+        occurred_at=occurred_at,
+        actor_id=actor_id,
+        base_revision=base_revision,
+        merge_revision=merge_revision,
     )
 
 
-# --- Operations ------------------------------------------------------------- #
+def _require_active_team_membership(db: DbClient, *, user_id: str, team_id: str) -> None:
+    # A missing team is a 404; an active team the user hasn't joined is a 403.
+    get_active_team(db, team_id)
+    if not is_team_member(db, user_id=user_id, team_id=team_id):
+        raise PermissionDeniedError("You are not a member of that team")
+
+
 def create_note(
     db: DbClient,
     *,
@@ -124,20 +140,25 @@ def create_note(
     content: str,
     team_id: str | None = None,
 ) -> NoteRevision:
-    """Append a 'created' revision. Personal unless `team_id` is given
-    (creator must be a member of that team)."""
+    """Save the first revision as personal or share it with an active team."""
     if team_id is not None:
-        get_active_team(db, team_id)
-        if not is_team_member(db, user_id=creator.id, team_id=team_id):
-            raise PermissionDeniedError("You are not a member of that team")
+        _require_active_team_membership(db, user_id=creator.id, team_id=team_id)
 
-    validate_references(content, None)
+    # A new note has no ID to upload images under yet.
+    validate_image_references(content, None)
 
     now = utcnow()
-    return _insert_revision(
-        db, note_id=new_id(), revision=1, event=NOTE_CREATED,
-        title=title, content=content, team_id=team_id,
-        created_by=creator.id, created_at=now, occurred_at=now,
+    return _append_revision(
+        db,
+        note_id=new_id(),
+        revision=1,
+        event=NOTE_CREATED,
+        title=title,
+        content=content,
+        team_id=team_id,
+        created_by=creator.id,
+        created_at=now,
+        occurred_at=now,
         actor_id=creator.id,
     )
 
@@ -147,70 +168,72 @@ def list_notes(
     *,
     user: User,
     team_id: str | None = None,
-    q: str | None = None,
+    search_query: str | None = None,
 ) -> list[NoteRevision]:
-    """Current state of the user's personal notes plus notes from every team
-    they belong to. Deleted (tombstoned) notes are excluded. Optional
-    team filter and case-insensitive whole-word search over title + content."""
+    """List current notes the user can see, optionally filtered by team or text."""
+    parameters = {"deleted_event": NOTE_DELETED}
     if team_id is not None:
-        get_active_team(db, team_id)
-        if not is_team_member(db, user_id=user.id, team_id=team_id):
-            raise PermissionDeniedError("You are not a member of that team")
-        scope = "team_id = %(t)s"
-        params: dict = {"t": team_id}
+        _require_active_team_membership(db, user_id=user.id, team_id=team_id)
+        access_filter = "team_id = %(team_id)s"
+        parameters["team_id"] = team_id
     else:
-        scope = (
-            "((created_by = %(u)s AND team_id = '')"
-            " OR team_id IN ("
-            "     SELECT team_id FROM team_members FINAL"
-            "     WHERE user_id = %(u)s AND event = %(joined)s"
-            "       AND team_id NOT IN (SELECT team_id FROM deleted_teams)"
-            " ))"
+        access_filter = """
+            (
+                (created_by = %(user_id)s AND team_id = '')
+                OR team_id IN (
+                    SELECT team_id FROM team_members FINAL
+                    WHERE user_id = %(user_id)s AND event = %(joined_event)s
+                      AND team_id NOT IN (SELECT team_id FROM deleted_teams)
+                )
+            )
+        """
+        parameters.update(user_id=user.id, joined_event=MEMBER_JOINED)
+
+    search_query = (search_query or "").strip()
+    candidate_filter = access_filter
+    current_revision_filter = "event != %(deleted_event)s"
+    if search_query:
+        # The index finds notes with a match in any revision, not just the latest.
+        # Owner and team never change, so checking access here is enough.
+        candidate_filter = f"""
+            note_id IN (
+                SELECT note_id FROM notes
+                WHERE {access_filter} AND {_MATCHES_SEARCH}
+            )
+        """
+        current_revision_filter += f" AND {_MATCHES_SEARCH}"
+        parameters["search_query"] = search_query
+
+    # Pick the latest revision first. Filtering earlier could show an old
+    # match or bring back a deleted note.
+    sql = f"""
+        SELECT * FROM (
+            SELECT * FROM notes
+            WHERE {candidate_filter}
+            ORDER BY note_id, revision DESC
+            LIMIT 1 BY note_id
         )
-        params = {"u": user.id, "joined": MEMBER_JOINED}
-
-    q = q.strip() if q else ""
-    latest_scope = scope
-    if q:
-        # The index finds candidate IDs, not current revisions. Fetch the latest
-        # revision for each candidate even if that revision doesn't match, then
-        # recheck the text after LIMIT BY so old matches cannot leak through.
-        # A note's owner and team never change, so scope only needs to be checked
-        # when selecting candidates.
-        latest_scope = f"note_id IN (SELECT note_id FROM notes WHERE {scope} AND {_SEARCH_MATCH})"
-        params["q"] = q
-
-    sql = (
-        "SELECT * FROM ("
-        f"   SELECT * FROM notes WHERE {latest_scope}"
-        "   ORDER BY note_id, revision DESC LIMIT 1 BY note_id"
-        ") WHERE event != %(deleted)s"
-    )
-    params["deleted"] = NOTE_DELETED
-
-    if q:
-        sql += f" AND {_SEARCH_MATCH}"
-
-    sql += " ORDER BY occurred_at DESC, note_id"
-    return [_to_revision(r) for r in query_rows(db, sql, params)]
+        WHERE {current_revision_filter}
+        ORDER BY occurred_at DESC, note_id
+    """
+    return [_revision_from_row(row) for row in query_rows(db, sql, parameters)]
 
 
 def get_note(db: DbClient, *, user: User, note_id: str) -> NoteRevision:
-    """The note's current state. Deleted notes are 404 (see the history
-    endpoint for the audit trail)."""
-    note = _latest_note(db, note_id)
+    """Read the latest revision. Deleted notes are only available in history."""
+    note = _find_latest_revision(db, note_id)
     if note is None or note.is_deleted:
         raise NotFoundError("Note not found")
-    _check_access(db, user, note)
+    _require_note_access(db, user, note)
     return note
 
 
 def check_history_access(db: DbClient, *, user: User, note_id: str) -> None:
     """Authorize historical assets without loading the full revision log."""
-    note = _latest_note(db, note_id)
+    note = _find_latest_revision(db, note_id)
     if note is None:
         raise NotFoundError("Note not found")
-    _check_access(db, user, note)
+    _require_note_access(db, user, note)
 
 
 def update_note(
@@ -223,55 +246,60 @@ def update_note(
     base_revision: int | None = None,
     merge_revision: int | None = None,
 ) -> NoteRevision:
-    """Append an 'updated' revision. `team_id` is immutable by design."""
-    note = get_note(db, user=user, note_id=note_id)
+    """Save a new revision without changing the note's owner or team."""
+    current_revision = get_note(db, user=user, note_id=note_id)
     if content is not None:
-        validate_references(content, note_id)
+        validate_image_references(content, note_id)
 
-    def source(revision: int, label: str) -> NoteRevision:
-        if revision == note.revision:
-            return note
+    def require_saved_revision(revision_number: int, source_label: str) -> NoteRevision:
+        if revision_number == current_revision.revision:
+            return current_revision
         row = query_one(
             db,
-            "SELECT * FROM notes WHERE note_id = %(id)s AND revision = %(revision)s LIMIT 1",
-            {"id": note_id, "revision": revision},
+            "SELECT * FROM notes WHERE note_id = %(note_id)s AND revision = %(revision)s LIMIT 1",
+            {"note_id": note_id, "revision": revision_number},
         )
         if not row or row["event"] == NOTE_DELETED:
-            raise BadRequestError(f"{label} revision must be a saved version of this note")
-        return _to_revision(row)
+            raise BadRequestError(f"{source_label} revision must be a saved version of this note")
+        return _revision_from_row(row)
 
     if merge_revision is not None:
         if base_revision is None or base_revision == merge_revision:
             raise BadRequestError("A merge requires two distinct source revisions")
         if content is None:
             raise BadRequestError("A merge requires the resulting content")
-        source(merge_revision, "Merge")
-    base = note if base_revision is None else source(base_revision, "Base")
-    return _insert_revision(
+        # The caller supplies the merged text. We only verify the second source.
+        require_saved_revision(merge_revision, "Merge")
+
+    # Fields left out of the edit come from the chosen starting version.
+    base_snapshot = current_revision
+    if base_revision is not None:
+        base_snapshot = require_saved_revision(base_revision, "Base")
+
+    return _append_revision(
         db,
         note_id=note_id,
-        revision=_next_revision(db, note_id),
+        revision=_next_revision_number(db, note_id),
         event=NOTE_UPDATED,
-        title=title if title is not None else base.title,
-        content=content if content is not None else base.content,
-        team_id=note.team_id,
-        created_by=note.created_by,
-        created_at=note.created_at,
+        title=title if title is not None else base_snapshot.title,
+        content=content if content is not None else base_snapshot.content,
+        team_id=current_revision.team_id,
+        created_by=current_revision.created_by,
+        created_at=current_revision.created_at,
         occurred_at=utcnow(),
         actor_id=user.id,
-        base_revision=base.revision,
+        base_revision=base_snapshot.revision,
         merge_revision=merge_revision,
     )
 
 
 def delete_note(db: DbClient, *, user: User, note_id: str) -> None:
-    """Append a 'deleted' tombstone revision. The note disappears from live
-    views, but its full history remains available (audit trail)."""
+    """Record the deletion so the note is hidden without erasing its history."""
     note = get_note(db, user=user, note_id=note_id)
-    _insert_revision(
+    _append_revision(
         db,
         note_id=note_id,
-        revision=_next_revision(db, note_id),
+        revision=_next_revision_number(db, note_id),
         event=NOTE_DELETED,
         title=note.title,
         content=note.content,
@@ -284,33 +312,33 @@ def delete_note(db: DbClient, *, user: User, note_id: str) -> None:
 
 
 def get_note_history(db: DbClient, *, user: User, note_id: str) -> list[NoteRevision]:
-    """Every revision of a note, oldest first — created, each update, and the
-    deletion event if it was deleted. Works for deleted notes: that's the point
-    of the audit trail (you can 'back pedal' through what the note was)."""
+    """Read every revision, oldest first, even if the note was deleted."""
     rows = query_rows(
         db,
-        "SELECT * FROM notes WHERE note_id = %(id)s ORDER BY revision",
-        {"id": note_id},
+        "SELECT * FROM notes WHERE note_id = %(note_id)s ORDER BY revision",
+        {"note_id": note_id},
     )
     if not rows:
         raise NotFoundError("Note not found")
-    revisions = [_to_revision(r) for r in rows]
-    # created_by/team_id are immutable across revisions, so check the first one.
-    first = revisions[0]
-    _check_access(db, user, first)
-    # Look up identities from the log, not the current team roster. Former
-    # members keep their credit, and only authorized note readers see names.
-    ids = {first.created_by}
-    ids.update(rev.actor_id for rev in revisions if rev.actor_id)
-    names = {
-        row["id"]: row["full_name"] for row in query_rows(
-            db, "SELECT id, full_name FROM users WHERE id IN %(ids)s", {"ids": tuple(ids)}
-        )
-    }
-    for rev in revisions:
-        if rev.event == NOTE_CREATED and rev.actor_id is None:
-            rev.actor_id = rev.created_by
-        rev.created_at = first.created_at
-        rev.created_by_name = names.get(first.created_by)
-        rev.actor_name = names.get(rev.actor_id) if rev.actor_id else None
+    revisions = [_revision_from_row(row) for row in rows]
+    first_revision = revisions[0]
+    # The owner and team are the same on every revision. One check covers them all.
+    _require_note_access(db, user, first_revision)
+
+    # Credit past editors even if they no longer belong to the team.
+    contributor_ids = {first_revision.created_by}
+    contributor_ids.update(revision.actor_id for revision in revisions if revision.actor_id)
+    contributor_rows = query_rows(
+        db,
+        "SELECT id, full_name FROM users WHERE id IN %(contributor_ids)s",
+        {"contributor_ids": tuple(contributor_ids)},
+    )
+    names_by_user_id = {row["id"]: row["full_name"] for row in contributor_rows}
+    for revision in revisions:
+        # Older rows may omit the actor. Only the creation actor can be inferred.
+        if revision.event == NOTE_CREATED and revision.actor_id is None:
+            revision.actor_id = revision.created_by
+        revision.created_at = first_revision.created_at
+        revision.created_by_name = names_by_user_id.get(first_revision.created_by)
+        revision.actor_name = names_by_user_id.get(revision.actor_id) if revision.actor_id else None
     return revisions

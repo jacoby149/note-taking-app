@@ -6,6 +6,7 @@ Handlers are thin: parse input, call the service, serialize the result.
 from fastapi import APIRouter, Response
 
 from database import DbClient
+from models import TeamMembership
 from schemas import MemberCreate, MemberOut, MemberRoleUpdate, TeamCreate, TeamDetailOut, TeamOut
 from services import teams as team_service
 from services.auth import CurrentUser
@@ -13,17 +14,19 @@ from services.auth import CurrentUser
 router = APIRouter(prefix="/teams", tags=["teams"])
 
 
-def _member_out(m) -> MemberOut:
-    """A membership is presented as the member's user (id/email/name) + role."""
-    return MemberOut(id=m.user_id, email=m.email, full_name=m.full_name, role=m.role)
+def _member_response(membership: TeamMembership) -> MemberOut:
+    return MemberOut(
+        id=membership.user_id,
+        email=membership.email,
+        full_name=membership.full_name,
+        role=membership.role,
+    )
 
 
 @router.post("", response_model=TeamOut, status_code=201)
 def create_team(body: TeamCreate, user: CurrentUser, db: DbClient):
     """Create a team. The creator becomes the team owner."""
-    return team_service.create_team(
-        db, owner=user, name=body.name, description=body.description
-    )
+    return team_service.create_team(db, owner=user, name=body.name, description=body.description)
 
 
 @router.get("", response_model=list[TeamOut])
@@ -36,10 +39,12 @@ def list_teams(user: CurrentUser, db: DbClient):
 def get_team(team_id: str, user: CurrentUser, db: DbClient):
     """Team detail including its members. Members only."""
     team, members = team_service.get_team_detail(db, user=user, team_id=team_id)
-    payload = TeamOut.model_validate(team).model_dump()
-    payload["member_count"] = len(members)
-    payload["members"] = [_member_out(m) for m in members]
-    return TeamDetailOut(**payload)
+    team_fields = TeamOut.model_validate(team).model_dump()
+    team_fields["member_count"] = len(members)
+    return TeamDetailOut(
+        **team_fields,
+        members=[_member_response(membership) for membership in members],
+    )
 
 
 @router.delete("/{team_id}", status_code=204)
@@ -52,13 +57,18 @@ def delete_team(team_id: str, user: CurrentUser, db: DbClient):
 @router.post("/{team_id}/members", response_model=MemberOut, status_code=201)
 def add_member(team_id: str, body: MemberCreate, user: CurrentUser, db: DbClient):
     """Add a regular member by email. Owner or admin."""
-    return _member_out(team_service.add_member(db, actor=user, team_id=team_id, email=body.email))
+    membership = team_service.add_member(db, actor=user, team_id=team_id, email=body.email)
+    return _member_response(membership)
 
 
 @router.patch("/{team_id}/members/{user_id}", status_code=204)
-def update_member_role(team_id: str, user_id: str, body: MemberRoleUpdate, user: CurrentUser, db: DbClient):
+def update_member_role(
+    team_id: str, user_id: str, body: MemberRoleUpdate, user: CurrentUser, db: DbClient
+):
     """Promote or demote a current member. Owner only."""
-    team_service.update_member_role(db, actor=user, team_id=team_id, user_id=user_id, role=body.role)
+    team_service.update_member_role(
+        db, actor=user, team_id=team_id, user_id=user_id, role=body.role
+    )
     return Response(status_code=204)
 
 

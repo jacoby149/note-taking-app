@@ -2,6 +2,9 @@
 
 ## High-level view
 
+See [how the local stack is wired](./08-local-stack.md) for the browser,
+nginx, API, ClickHouse, and MinIO network diagram.
+
 ```
                  ┌─────────────────────────────────────────────┐
    client ─────▶ │  FastAPI app  (stateless, horizontally      │
@@ -66,10 +69,19 @@ This trade-off is documented in [04-decisions.md](./04-decisions.md) (ADR-3).
 
 ## Data model
 
-ClickHouse is **append-only**, so the schema is an **event/revision model**: the
-app only ever INSERTs rows, and "current state" is derived at query time — with
-`ReplacingMergeTree` + `FINAL` for membership, and `LIMIT 1 BY` over the durable
-revision log for notes (full DDL in [`api/db/schema.sql`](../api/db/schema.sql)).
+The app records changes in ClickHouse by inserting rows rather than updating or
+deleting existing ones. Notes keep every revision in a plain `MergeTree`.
+Membership needs only the latest join or leave per user and team, so it uses
+`ReplacingMergeTree` and reads with `FINAL` to get that event without waiting
+for background merges. See the [schema](../api/db/schema.sql).
+
+```mermaid
+flowchart LR
+    Change["Create, edit, or delete a note"] --> Log[("MergeTree · one row per revision")]
+    Log --> Latest["Pick the latest revision per note"]
+    Latest --> Live["Live views exclude deletion rows"]
+    Log --> History["History returns all revisions, including deletion"]
+```
 
 ### The tables
 
@@ -112,6 +124,9 @@ revision log for notes (full DDL in [`api/db/schema.sql`](../api/db/schema.sql))
 A **delete** therefore appends a `deleted` revision: the note disappears from
 live views immediately, but `GET /notes/{id}/history` still returns its entire
 life to authorized readers. Deleting a team closes that access for everyone.
+Neither operation erases revision rows or image objects. There is no automatic
+retention or purge job today.
+For search, see [how the inverted index finds candidate notes](./07-note-search.md).
 
 ### The sharing model (ADR-1), in this world
 
@@ -157,17 +172,22 @@ there is no automatic image cleanup yet.
 
 ## Authentication
 
-- **Register** (`POST /api/v1/auth/register`) validates + hashes the password
-  (bcrypt) and returns a JWT.
-- **Login** (`POST /api/v1/auth/login`) verifies the password and returns a JWT.
-- Every other endpoint depends on `get_current_user`, which:
+- **Register** (`POST /api/v1/auth/register`) validates the request, checks for
+  a duplicate email, stores a salted bcrypt hash, and returns a JWT with the
+  public account fields. It does not return the hash.
+- **Login** (`POST /api/v1/auth/login`) verifies the submitted password against
+  the hash and issues a JWT on success. An unknown email and an incorrect
+  password receive the same `401` message.
+- Protected endpoints depend on `get_current_user`, which:
   1. Reads the `Authorization: Bearer <token>` header (FastAPI's
      `HTTPBearer` security scheme).
   2. Decodes + verifies the JWT signature and expiry.
   3. Loads the referenced user. Returns `401` on any failure.
 
-Tokens are short-lived by default (24h) and are **stateless** — nothing about a
-login is stored server-side, so there is no session store to scale.
+Issued tokens are signed with HS256 by default and contain the user ID (`sub`)
+and expiry (`exp`, 24 hours by default). There is no server-side session store
+or per-token revocation. The token identifies the user; services check current
+note and team permissions separately.
 
 ## Error handling
 

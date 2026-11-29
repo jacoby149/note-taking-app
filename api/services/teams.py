@@ -12,71 +12,126 @@ from models.user import User
 def get_active_team(db: DbClient, team_id: str) -> Team:
     row = query_one(
         db,
-        "SELECT id, name, description, owner_id, created_at FROM teams WHERE id = %(id)s"
-        " AND id NOT IN (SELECT team_id FROM deleted_teams WHERE team_id = %(id)s) LIMIT 1",
-        {"id": team_id},
+        """
+        SELECT id, name, description, owner_id, created_at
+        FROM teams
+        WHERE id = %(team_id)s
+          AND id NOT IN (SELECT team_id FROM deleted_teams WHERE team_id = %(team_id)s)
+        LIMIT 1
+        """,
+        {"team_id": team_id},
     )
     if row is None:
         raise NotFoundError("Team not found")
     return Team(**row)
 
 
-def _membership(db: DbClient, *, user_id: str, team_id: str) -> dict | None:
+def _latest_membership_event(db: DbClient, *, user_id: str, team_id: str) -> dict | None:
+    """Read the last join or leave event. Deleted teams have no active members."""
+    # FINAL picks the newest event even before ClickHouse merges older rows.
     return query_one(
         db,
-        "SELECT event, seq FROM team_members FINAL WHERE team_id = %(t)s AND user_id = %(u)s"
-        " AND team_id NOT IN (SELECT team_id FROM deleted_teams WHERE team_id = %(t)s) LIMIT 1",
-        {"t": team_id, "u": user_id},
+        """
+        SELECT event, seq FROM team_members FINAL
+        WHERE team_id = %(team_id)s AND user_id = %(user_id)s
+          AND team_id NOT IN (SELECT team_id FROM deleted_teams WHERE team_id = %(team_id)s)
+        LIMIT 1
+        """,
+        {"team_id": team_id, "user_id": user_id},
     )
 
 
 def is_team_member(db: DbClient, *, user_id: str, team_id: str) -> bool:
-    membership = _membership(db, user_id=user_id, team_id=team_id)
-    return membership is not None and membership["event"] == MEMBER_JOINED
+    membership_event = _latest_membership_event(db, user_id=user_id, team_id=team_id)
+    return membership_event is not None and membership_event["event"] == MEMBER_JOINED
 
 
-def _assigned_role(db: DbClient, *, team_id: str, user_id: str, seq: int) -> dict | None:
+def _find_role_assignment(
+    db: DbClient, *, team_id: str, user_id: str, membership_sequence: int
+) -> dict | None:
+    # A role belongs to one join. Leaving and rejoining does not restore it.
     return query_one(
         db,
-        "SELECT role, version FROM team_member_roles FINAL"
-        " WHERE team_id = %(t)s AND user_id = %(u)s AND membership_seq = %(s)s LIMIT 1",
-        {"t": team_id, "u": user_id, "s": seq},
+        """
+        SELECT role, version FROM team_member_roles FINAL
+        WHERE team_id = %(team_id)s AND user_id = %(user_id)s
+          AND membership_seq = %(membership_sequence)s
+        LIMIT 1
+        """,
+        {"team_id": team_id, "user_id": user_id, "membership_sequence": membership_sequence},
     )
 
 
-def _require_manager(db: DbClient, *, team: Team, actor: User) -> None:
+def _require_membership_manager(db: DbClient, *, team: Team, actor: User) -> None:
     if team.owner_id == actor.id:
         return
-    membership = _membership(db, user_id=actor.id, team_id=team.id)
-    if membership is not None and membership["event"] == MEMBER_JOINED:
-        role = _assigned_role(db, team_id=team.id, user_id=actor.id, seq=membership["seq"])
-        if role is not None and role["role"] == ROLE_ADMIN:
+    membership_event = _latest_membership_event(db, user_id=actor.id, team_id=team.id)
+    if membership_event is not None and membership_event["event"] == MEMBER_JOINED:
+        role_assignment = _find_role_assignment(
+            db, team_id=team.id, user_id=actor.id, membership_sequence=membership_event["seq"]
+        )
+        if role_assignment is not None and role_assignment["role"] == ROLE_ADMIN:
             return
     raise PermissionDeniedError("Only the team owner or an admin can manage members")
 
 
-# --- Operations ------------------------------------------------------------- #
-def create_team(db: DbClient, *, owner: User, name: str, description: str) -> Team:
-    """Create a team (appends a row) and add the owner as its first member."""
-    dup = query_one(
+def _next_membership_sequence(db: DbClient, *, team_id: str, user_id: str) -> int:
+    # Count from the last event, even if it was a leave.
+    return query_one(
         db,
-        "SELECT count() AS c FROM teams WHERE owner_id = %(o)s AND name = %(n)s"
-        " AND id NOT IN (SELECT team_id FROM deleted_teams)",
-        {"o": owner.id, "n": name},
+        """
+        SELECT coalesce(max(seq), 0) + 1 AS next_sequence FROM team_members
+        WHERE team_id = %(team_id)s AND user_id = %(user_id)s
+        """,
+        {"team_id": team_id, "user_id": user_id},
+    )["next_sequence"]
+
+
+def create_team(db: DbClient, *, owner: User, name: str, description: str) -> Team:
+    """Create a team and add its owner as the first member."""
+    team_count_row = query_one(
+        db,
+        """
+        SELECT count() AS existing_team_count FROM teams
+        WHERE owner_id = %(owner_id)s AND name = %(name)s
+          AND id NOT IN (SELECT team_id FROM deleted_teams)
+        """,
+        {"owner_id": owner.id, "name": name},
     )
-    if dup["c"]:
+    if team_count_row["existing_team_count"]:
         raise ConflictError("You already have a team with this name")
 
     now = utcnow()
-    team = Team(id=new_id(), name=name, description=description, owner_id=owner.id, created_at=now, member_count=1)
-    insert_row(db, "teams", {
-        "id": team.id, "name": team.name, "description": team.description,
-        "owner_id": team.owner_id, "created_at": team.created_at,
-    })
-    insert_row(db, "team_members", {
-        "team_id": team.id, "user_id": owner.id,
-        "event": MEMBER_JOINED, "seq": 1, "occurred_at": now,
-    })
+    team = Team(
+        id=new_id(),
+        name=name,
+        description=description,
+        owner_id=owner.id,
+        created_at=now,
+        member_count=1,
+    )
+    insert_row(
+        db,
+        "teams",
+        {
+            "id": team.id,
+            "name": team.name,
+            "description": team.description,
+            "owner_id": team.owner_id,
+            "created_at": team.created_at,
+        },
+    )
+    insert_row(
+        db,
+        "team_members",
+        {
+            "team_id": team.id,
+            "user_id": owner.id,
+            "event": MEMBER_JOINED,
+            "seq": 1,
+            "occurred_at": now,
+        },
+    )
     return team
 
 
@@ -84,6 +139,7 @@ def delete_team(db: DbClient, *, actor: User, team_id: str) -> None:
     team = get_active_team(db, team_id)
     if team.owner_id != actor.id:
         raise PermissionDeniedError("Only the team owner can delete the team")
+    # This hides the team without erasing its notes or their history.
     insert_row(db, "deleted_teams", {"team_id": team_id, "deleted_at": utcnow()})
 
 
@@ -92,18 +148,19 @@ def list_teams_for_user(db: DbClient, *, user_id: str) -> list[Team]:
     rows = query_rows(
         db,
         """
-        SELECT t.id, t.name, t.description, t.owner_id, t.created_at,
-               count(m.user_id) AS member_count
-        FROM teams AS t
-        LEFT JOIN team_members AS m FINAL ON m.team_id = t.id AND m.event = %(joined)s
-        WHERE t.id IN (
+        SELECT team.id, team.name, team.description, team.owner_id, team.created_at,
+               count(membership.user_id) AS member_count
+        FROM teams AS team
+        LEFT JOIN team_members AS membership FINAL
+            ON membership.team_id = team.id AND membership.event = %(joined_event)s
+        WHERE team.id IN (
             SELECT team_id FROM team_members FINAL
-            WHERE user_id = %(u)s AND event = %(joined)s
-        ) AND t.id NOT IN (SELECT team_id FROM deleted_teams)
-        GROUP BY t.id, t.name, t.description, t.owner_id, t.created_at
-        ORDER BY t.created_at
+            WHERE user_id = %(user_id)s AND event = %(joined_event)s
+        ) AND team.id NOT IN (SELECT team_id FROM deleted_teams)
+        GROUP BY team.id, team.name, team.description, team.owner_id, team.created_at
+        ORDER BY team.created_at
         """,
-        {"u": user_id, "joined": MEMBER_JOINED},
+        {"user_id": user_id, "joined_event": MEMBER_JOINED},
     )
     return [Team(**row) for row in rows]
 
@@ -117,35 +174,45 @@ def get_team_detail(db: DbClient, *, user: User, team_id: str) -> tuple[Team, li
     rows = query_rows(
         db,
         """
-        SELECT m.user_id AS member_id,
-               CASE WHEN m.user_id = %(owner)s THEN %(owner_role)s
-                    WHEN r.role = %(admin_role)s THEN %(admin_role)s
-                    ELSE %(member_role)s END AS role,
-               m.occurred_at AS occurred_at,
-               u.email AS email,
-               u.full_name AS full_name
-        FROM team_members AS m FINAL
+        SELECT membership.user_id AS member_id,
+               CASE
+                   WHEN membership.user_id = %(owner_id)s THEN %(owner_role)s
+                   WHEN assignment.role = %(admin_role)s THEN %(admin_role)s
+                   ELSE %(member_role)s
+               END AS role,
+               membership.occurred_at AS occurred_at,
+               member.email AS email,
+               member.full_name AS full_name
+        FROM team_members AS membership FINAL
         LEFT JOIN (
-            SELECT user_id, membership_seq, role FROM team_member_roles FINAL WHERE team_id = %(t)s
-        ) AS r ON r.user_id = m.user_id AND r.membership_seq = m.seq
-        LEFT JOIN users AS u ON u.id = m.user_id
-        WHERE m.team_id = %(t)s AND m.event = %(joined)s
-        ORDER BY m.occurred_at
+            SELECT user_id, membership_seq, role FROM team_member_roles FINAL
+            WHERE team_id = %(team_id)s
+        ) AS assignment
+            ON assignment.user_id = membership.user_id AND assignment.membership_seq = membership.seq
+        LEFT JOIN users AS member ON member.id = membership.user_id
+        WHERE membership.team_id = %(team_id)s AND membership.event = %(joined_event)s
+        ORDER BY membership.occurred_at
         """,
-        {"t": team_id, "owner": team.owner_id, "joined": MEMBER_JOINED,
-         "owner_role": ROLE_OWNER, "admin_role": ROLE_ADMIN, "member_role": ROLE_MEMBER},
+        {
+            "team_id": team_id,
+            "owner_id": team.owner_id,
+            "joined_event": MEMBER_JOINED,
+            "owner_role": ROLE_OWNER,
+            "admin_role": ROLE_ADMIN,
+            "member_role": ROLE_MEMBER,
+        },
     )
     members = [
         TeamMembership(
             team_id=team_id,
-            user_id=r["member_id"],
-            role=r["role"],
+            user_id=row["member_id"],
+            role=row["role"],
             event=MEMBER_JOINED,
-            occurred_at=r["occurred_at"],
-            email=r["email"],
-            full_name=r["full_name"],
+            occurred_at=row["occurred_at"],
+            email=row["email"],
+            full_name=row["full_name"],
         )
-        for r in rows
+        for row in rows
     ]
     return team, members
 
@@ -153,34 +220,39 @@ def get_team_detail(db: DbClient, *, user: User, team_id: str) -> tuple[Team, li
 def add_member(db: DbClient, *, actor: User, team_id: str, email: str) -> TeamMembership:
     """Add a regular member by email (appends a 'joined' event)."""
     team = get_active_team(db, team_id)
-    _require_manager(db, team=team, actor=actor)
+    _require_membership_manager(db, team=team, actor=actor)
 
-    target = query_one(
-        db, "SELECT id, email, full_name FROM users WHERE email = %(e)s LIMIT 1", {"e": email}
+    user_to_add = query_one(
+        db,
+        "SELECT id, email, full_name FROM users WHERE email = %(email)s LIMIT 1",
+        {"email": email},
     )
-    if target is None:
+    if user_to_add is None:
         raise NotFoundError("No user with that email")
-    if is_team_member(db, user_id=target["id"], team_id=team_id):
+    if is_team_member(db, user_id=user_to_add["id"], team_id=team_id):
         raise ConflictError("User is already a member")
 
-    seq = query_one(
+    membership_sequence = _next_membership_sequence(db, team_id=team_id, user_id=user_to_add["id"])
+    joined_at = utcnow()
+    insert_row(
         db,
-        "SELECT coalesce(max(seq), 0) + 1 AS next FROM team_members WHERE team_id = %(t)s AND user_id = %(u)s",
-        {"t": team_id, "u": target["id"]},
-    )["next"]
-    now = utcnow()
-    insert_row(db, "team_members", {
-        "team_id": team_id, "user_id": target["id"],
-        "event": MEMBER_JOINED, "seq": seq, "occurred_at": now,
-    })
+        "team_members",
+        {
+            "team_id": team_id,
+            "user_id": user_to_add["id"],
+            "event": MEMBER_JOINED,
+            "seq": membership_sequence,
+            "occurred_at": joined_at,
+        },
+    )
     return TeamMembership(
         team_id=team_id,
-        user_id=target["id"],
+        user_id=user_to_add["id"],
         role=ROLE_MEMBER,
         event=MEMBER_JOINED,
-        occurred_at=now,
-        email=target["email"],
-        full_name=target["full_name"],
+        occurred_at=joined_at,
+        email=user_to_add["email"],
+        full_name=user_to_add["full_name"],
     )
 
 
@@ -192,33 +264,47 @@ def update_member_role(db: DbClient, *, actor: User, team_id: str, user_id: str,
         raise BadRequestError("Cannot change the team owner's role")
     if role not in (ROLE_ADMIN, ROLE_MEMBER):
         raise BadRequestError("Invalid member role")
-    membership = _membership(db, user_id=user_id, team_id=team_id)
-    if membership is None or membership["event"] != MEMBER_JOINED:
+    membership_event = _latest_membership_event(db, user_id=user_id, team_id=team_id)
+    if membership_event is None or membership_event["event"] != MEMBER_JOINED:
         raise NotFoundError("User is not a member of this team")
-    seq = membership["seq"]
-    previous = _assigned_role(db, team_id=team_id, user_id=user_id, seq=seq)
-    insert_row(db, "team_member_roles", {
-        "team_id": team_id, "user_id": user_id, "membership_seq": seq, "role": role,
-        "version": max(time_ns(), previous["version"] + 1 if previous else 1),
-    })
+
+    membership_sequence = membership_event["seq"]
+    previous_assignment = _find_role_assignment(
+        db, team_id=team_id, user_id=user_id, membership_sequence=membership_sequence
+    )
+    # The newest assignment must have a higher version even if the clock moved back.
+    minimum_version = previous_assignment["version"] + 1 if previous_assignment else 1
+    insert_row(
+        db,
+        "team_member_roles",
+        {
+            "team_id": team_id,
+            "user_id": user_id,
+            "membership_seq": membership_sequence,
+            "role": role,
+            "version": max(time_ns(), minimum_version),
+        },
+    )
 
 
 def remove_member(db: DbClient, *, actor: User, team_id: str, user_id: str) -> None:
     """Remove a member (appends a 'left' event). The owner stays."""
     team = get_active_team(db, team_id)
-    _require_manager(db, team=team, actor=actor)
+    _require_membership_manager(db, team=team, actor=actor)
     if user_id == team.owner_id:
         raise BadRequestError("Cannot remove the team owner")
     if not is_team_member(db, user_id=user_id, team_id=team_id):
         raise NotFoundError("User is not a member of this team")
 
-    seq = query_one(
+    membership_sequence = _next_membership_sequence(db, team_id=team_id, user_id=user_id)
+    insert_row(
         db,
-        "SELECT coalesce(max(seq), 0) + 1 AS next FROM team_members WHERE team_id = %(t)s AND user_id = %(u)s",
-        {"t": team_id, "u": user_id},
-    )["next"]
-    now = utcnow()
-    insert_row(db, "team_members", {
-        "team_id": team_id, "user_id": user_id,
-        "event": MEMBER_LEFT, "seq": seq, "occurred_at": now,
-    })
+        "team_members",
+        {
+            "team_id": team_id,
+            "user_id": user_id,
+            "event": MEMBER_LEFT,
+            "seq": membership_sequence,
+            "occurred_at": utcnow(),
+        },
+    )

@@ -25,15 +25,15 @@ def store(monkeypatch):
         monkeypatch.setattr(settings, "minio_access_key", os.environ["NOTES_TEST_MINIO_ACCESS_KEY"])
         monkeypatch.setattr(settings, "minio_secret_key", os.environ["NOTES_TEST_MINIO_SECRET_KEY"])
         monkeypatch.setattr(settings, "minio_secure", False)
-        image_storage._client.cache_clear()
+        image_storage._storage_client.cache_clear()
         yield
-        client = image_storage._client()
+        client = image_storage._storage_client()
         bucket = settings.minio_bucket
         if client.bucket_exists(bucket):
             for obj in client.list_objects(bucket, recursive=True):
                 client.remove_object(bucket, obj.object_name)
             client.remove_bucket(bucket)
-        image_storage._client.cache_clear()
+        image_storage._storage_client.cache_clear()
         return
 
     objects = {}
@@ -56,7 +56,7 @@ def store(monkeypatch):
         stat_object=read,
         get_object=get_object,
     )
-    monkeypatch.setattr(image_storage, "_client", lambda: client)
+    monkeypatch.setattr(image_storage, "_storage_client", lambda: client)
     yield
 
 
