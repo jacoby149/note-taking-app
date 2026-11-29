@@ -37,7 +37,9 @@ tables, code and links. Use a fenced `mermaid` block for a diagram. Broken
 diagrams still show their source. Standard `![description](https://…)` images
 are loaded only when the reader clicks to load them, and no referrer is sent to
 the host. Use those Markdown images instead of embedding an image inside a
-diagram. Photo uploads and private media storage are not implemented.
+diagram. To upload a private image, save the note first, then choose **Upload
+image** in its editor. Saving records the private reference in that revision.
+Another note cannot reuse that reference, including in a comparison draft.
 
 On a team's page, owners and admins see the member controls. Only the owner
 sees **Make admin**, **Make member**, and **Delete team**. Deleting a team

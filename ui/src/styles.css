@@ -187,6 +187,7 @@ a.card:hover, a.card:focus-visible { border-color: var(--selected-line); backgro
 .note-diagram summary, .editor-preview summary { cursor: pointer; color: var(--muted); font-size: var(--size-xs); }
 .note-diagram summary { margin-top: var(--space-2); }
 .editor-preview { margin-top: var(--space-3); }
+.editor-attachments { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--size-xs); }
 .editor-preview[open] .note-markdown { margin-top: var(--space-2); padding: var(--space-3); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-control); }
 .history-panel { padding: var(--space-4); }
 .history-heading h2 { font-size: var(--size-md); }

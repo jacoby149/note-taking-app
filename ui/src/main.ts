@@ -642,9 +642,11 @@ async function openNoteComparison(client: ApiClient, teamName: (id: string | nul
       });
       editingDraft = true;
       setReviewing(false);
+      const mergedContent = draftContent(sections, choices);
       workspace.innerHTML = `
         <h3>Merged draft</h3>
         <p class="muted">Make any final edits before saving. The new note is personal; the originals stay unchanged.</p>
+        ${mergedContent.includes('note-image:') ? '<p class="hint">Private images belong to their source notes. Remove their references before saving this draft, then upload any images you want to include.</p>' : ''}
         <form id="merged-draft">
           <label>Title <input name="title" type="text" required maxlength="255" /></label>
           ${first.title === second.title ? '' : '<button type="button" class="btn btn-ghost btn-sm" id="use-second-title">Use second note’s title</button>'}
@@ -660,7 +662,7 @@ async function openNoteComparison(client: ApiClient, teamName: (id: string | nul
       const error = draft.querySelector<HTMLElement>('.form-error')!;
       title.value = first.title;
       useSecondTitle?.addEventListener('click', () => { title.value = second.title; title.focus(); });
-      content.value = draftContent(sections, choices);
+      content.value = mergedContent;
       title.focus();
       draft.addEventListener('submit', async (ev) => {
         ev.preventDefault();
@@ -766,7 +768,7 @@ async function viewNoteDetail(container: HTMLElement, id: string, reopenHistory?
       revisionBase(rev),
     ].filter(Boolean).join(' · ');
     snapshotTitle.textContent = rev.title;
-    renderNoteMarkdown(snapshotBody, rev.content);
+    renderNoteMarkdown(snapshotBody, rev.content, { noteId: rev.id, client });
     latestButton.hidden = index === 0;
     if (editBtn) editBtn.innerHTML = `${icon('edit')} ${index ? 'Edit this revision' : 'Edit'}`;
     if (more) {
@@ -872,7 +874,12 @@ function openNoteEditor(
         <label>Content
           <textarea id="n-content" rows="8">${note ? esc(note.content) : ''}</textarea>
         </label>
-        <p class="hint">Supports Markdown, fenced Mermaid diagrams, and linked images.</p>
+        <p class="hint">Supports Markdown, fenced Mermaid diagrams, and images.</p>
+        ${note ? `<div class="editor-attachments">
+          <input id="note-image-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          <button id="note-image-upload" type="button" class="btn btn-ghost btn-sm">${icon('plus')} Upload image</button>
+          <span id="note-image-status" class="muted" role="status"></span>
+        </div>` : '<p class="hint">Save this note first to upload a private image.</p>'}
         <details class="editor-preview"><summary>Preview Markdown</summary><div class="note-markdown"></div></details>
         <div id="n-error" class="form-error"></div>
         <div class="modal-actions">
@@ -894,7 +901,7 @@ function openNoteEditor(
       const { renderNoteMarkdown } = await import('./note-markdown');
       if (!preview.open || !overlay.open || previewed === contentInput.value) return;
       previewed = contentInput.value;
-      renderNoteMarkdown(previewBody, previewed);
+      renderNoteMarkdown(previewBody, previewed, note ? { noteId: note.id, client: currentClient() } : undefined);
     } catch {
       previewBody.textContent = 'Couldn’t load Markdown preview.';
     }
@@ -906,6 +913,40 @@ function openNoteEditor(
   });
   overlay.addEventListener('close', () => window.clearTimeout(previewTimer));
   overlay.querySelector('#n-cancel')!.addEventListener('click', () => overlay.close());
+
+  if (note) {
+    const fileInput = form.querySelector<HTMLInputElement>('#note-image-file')!;
+    const upload = form.querySelector<HTMLButtonElement>('#note-image-upload')!;
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const status = form.querySelector<HTMLElement>('#note-image-status')!;
+    upload.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) {
+        status.textContent = 'Choose an image under 8 MiB.';
+        return;
+      }
+      upload.disabled = submit.disabled = true;
+      status.textContent = 'Uploading image…';
+      try {
+        const { reference } = await currentClient().uploadNoteImage(note.id, file);
+        if (!overlay.open) return;
+        const alt = file.name.replace(/\.[^.]+$/, '').replace(/[\\\[\]\r\n]/g, ' ').trim() || 'Attached image';
+        const end = contentInput.value.length;
+        const before = !end || contentInput.value.endsWith('\n\n') ? '' : contentInput.value.endsWith('\n') ? '\n' : '\n\n';
+        contentInput.setRangeText(`${before}![${alt}](${reference})\n\n`, end, end, 'end');
+        status.textContent = 'Image added. Save the note to keep it in this revision.';
+        contentInput.focus();
+        void refreshPreview();
+      } catch (e) {
+        status.textContent = apiErr(e);
+      } finally {
+        upload.disabled = submit.disabled = false;
+      }
+    });
+  }
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

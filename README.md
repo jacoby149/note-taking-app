@@ -83,9 +83,11 @@ cp api/.env.example api/.env   # optional — safe local defaults are built in
 docker compose up --build
 ```
 
-That starts **ClickHouse** (`clickhouse`), the **API** (`api`), and the **Web UI**
-(`ui`). The API waits for the database to be healthy, then creates its schema
-idempotently (`api/db/schema.sql`).
+That starts **ClickHouse** (`clickhouse`), the **API** (`api`), the **Web UI**
+(`ui`), and private **MinIO** object storage (`minio`). MinIO is only reachable
+from the API's internal Docker network. Its `image_data` volume is separate
+from ClickHouse and should be backed up alongside it. The API waits for
+ClickHouse to be healthy, then creates its schema idempotently.
 
 - **Web UI (the demo):** http://localhost:3000 — sign in (or create an account),
   then hit **▶ Run the demo**. nginx proxies `/api` to FastAPI, so the UI is
@@ -94,6 +96,14 @@ idempotently (`api/db/schema.sql`).
 - **Swagger UI:** http://localhost:8000/docs
 - **OpenAPI JSON:** http://localhost:8000/openapi.json
 - **Health:** http://localhost:8000/healthz
+
+**Private image uploads:** Open a saved note, choose **Edit → Upload image**,
+and save the revision. JPEG, PNG and WebP are supported (up to 8 MiB and 16
+megapixels). Do not publish the MinIO port or make the bucket public. For a
+non-local deployment, set strong `JWT_SECRET`, `MINIO_ACCESS_KEY`, and
+`MINIO_SECRET_KEY` values. A separately managed S3-compatible store should use
+a private bucket and an API-only service account scoped to that bucket; set
+the connection variables from [`api/.env.example`](api/.env.example).
 
 **Upgrading an existing database:** Back up the ClickHouse data and follow the
 [ClickHouse upgrade guidance](https://clickhouse.com/docs/operations/update) for

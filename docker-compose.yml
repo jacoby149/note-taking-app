@@ -32,8 +32,27 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me-in-production}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-1440}
       DEBUG: ${DEBUG:-false}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-notes-dev-minio}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-notes-dev-minio-change-in-production}
+      MINIO_SECURE: "false"
     ports:
       - "8000:8000"
+    networks: [default, media]
+
+  minio:
+    build:
+      context: ./infra
+      dockerfile: minio.Dockerfile
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-notes-dev-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-notes-dev-minio-change-in-production}
+      MINIO_BROWSER: "off"
+    volumes:
+      - image_data:/data
+    networks: [media]
 
   # Demo UI (TypeScript, built with Vite, served by nginx).
   # nginx proxies /api/ to the FastAPI service, so the browser uses one origin.
@@ -47,3 +66,8 @@ services:
 
 volumes:
   chdata:
+  image_data:
+
+networks:
+  media:
+    internal: true

@@ -14,6 +14,7 @@ from models import NoteRevision, new_id, utcnow
 from models.note import NOTE_CREATED, NOTE_DELETED, NOTE_UPDATED
 from models.team_member import MEMBER_JOINED
 from models.user import User
+from services.image_storage import validate_references
 from services.teams import get_active_team, is_team_member
 
 
@@ -127,6 +128,8 @@ def create_note(
         if not is_team_member(db, user_id=creator.id, team_id=team_id):
             raise PermissionDeniedError("You are not a member of that team")
 
+    validate_references(content, None)
+
     now = utcnow()
     return _insert_revision(
         db, note_id=new_id(), revision=1, event=NOTE_CREATED,
@@ -199,6 +202,14 @@ def get_note(db: DbClient, *, user: User, note_id: str) -> NoteRevision:
     return note
 
 
+def check_history_access(db: DbClient, *, user: User, note_id: str) -> None:
+    """Authorize historical assets without loading the full revision log."""
+    note = _latest_note(db, note_id)
+    if note is None:
+        raise NotFoundError("Note not found")
+    _check_access(db, user, note)
+
+
 def update_note(
     db: DbClient,
     *,
@@ -210,6 +221,8 @@ def update_note(
 ) -> NoteRevision:
     """Append an 'updated' revision. `team_id` is immutable by design."""
     note = get_note(db, user=user, note_id=note_id)
+    if content is not None:
+        validate_references(content, note_id)
     base = note
     if base_revision is not None and base_revision != note.revision:
         row = query_one(

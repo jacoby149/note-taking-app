@@ -45,8 +45,9 @@ To keep this assessment focused, we explicitly do **not** build:
 
 - **Real-time collaboration / live editing** (CRDTs, websockets). Notes are
   read-modify-write, like a classic API.
-- **File uploads and a rich-text editor.** The body is stored as text. The web
-  reader renders Markdown, Mermaid, and linked images without storing those images.
+- **A rich-text editor and general file uploads.** Notes are stored as Markdown.
+  The reader renders diagrams and images. Uploaded raster images are private to
+  the note they were uploaded to; other attachment types are out of scope.
 - **Fine-grained permissions per note** (e.g., per-note read-only). Sharing is
   all-or-nothing at the *team* level.
 - **A production frontend.** The web UI is a demo for the API.

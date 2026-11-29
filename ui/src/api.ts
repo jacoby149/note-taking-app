@@ -99,15 +99,23 @@ export interface ListNotesParams {
 export class ApiClient {
   constructor(private readonly token: string) {}
 
+  private get authorization() { return { Authorization: `Bearer ${this.token}` }; }
+
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await fetch(`/api/v1${path}`, {
       method,
       headers: {
-        Authorization: `Bearer ${this.token}`,
+        ...this.authorization,
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    await this.checkResponse(res);
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+
+  private async checkResponse(res: Response): Promise<void> {
     if (!res.ok) {
       let detail = res.statusText;
       try {
@@ -123,8 +131,6 @@ export class ApiClient {
       }
       throw new ApiError(res.status, detail);
     }
-    if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
   }
 
   // --- auth -------------------------------------------------------------
@@ -204,6 +210,26 @@ export class ApiClient {
 
   async noteHistory(id: string) {
     return this.request<NoteRevision[]>('GET', `/notes/${id}/history`);
+  }
+
+  async uploadNoteImage(noteId: string, file: File) {
+    const res = await fetch(`/api/v1/notes/${encodeURIComponent(noteId)}/images`, {
+      method: 'POST', body: file, headers: this.authorization, redirect: 'error',
+    });
+    await this.checkResponse(res);
+    return (await res.json()) as { image_id: string; reference: string };
+  }
+
+  async readNoteImage(noteId: string, imageId: string): Promise<Blob> {
+    const path = `/notes/${encodeURIComponent(noteId)}/images/${encodeURIComponent(imageId)}`;
+    const { url } = await this.request<{ url: string }>('GET', `${path}/url`);
+    const signed = new URL(url, window.location.origin);
+    if (signed.origin !== window.location.origin || signed.pathname !== `/api/v1${path}/content`) {
+      throw new Error('Invalid image URL');
+    }
+    const res = await fetch(signed, { headers: this.authorization, cache: 'no-store', redirect: 'error' });
+    await this.checkResponse(res);
+    return res.blob();
   }
 }
 

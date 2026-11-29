@@ -22,11 +22,9 @@ logger = logging.getLogger("nothing_notes")
 
 SCHEMA_PATH = Path(__file__).parent / "db" / "schema.sql"
 
-# clickhouse-connect clients are session-scoped: they reject concurrent
-# queries on the same instance ("Attempt to execute concurrent queries within
-# the same session"). FastAPI runs each request in a thread-pool worker, so
-# we give each worker thread its own long-lived client (lazily created and
-# reused for that thread's life).
+# Reuse a client per worker, but don't create ClickHouse sessions: FastAPI can
+# run dependency resolution and the handler on different threads. Our queries
+# do not depend on session-local settings or temporary tables.
 _thread_local = threading.local()
 
 
@@ -40,6 +38,7 @@ def get_client() -> Client:
             username=settings.clickhouse_user,
             password=settings.clickhouse_password,
             database=settings.clickhouse_database,
+            autogenerate_session_id=False,
         )
         _thread_local.client = client
     return client

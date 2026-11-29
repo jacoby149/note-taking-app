@@ -10,3 +10,6 @@ passlib[bcrypt]>=1.7.4,<2.0
 bcrypt>=4.0,<4.1
 # Official ClickHouse Python client (pure-Python, HTTP interface).
 clickhouse-connect>=0.7,<1.0
+minio>=7.2,<8.0
+Pillow>=12.2,<13.0
+markdown-it-py>=4,<5
