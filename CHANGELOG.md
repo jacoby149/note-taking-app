@@ -12,10 +12,10 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
 - Private MinIO image uploads for saved notes. Note-scoped references cannot be
   reused in another note. Short-lived, viewer-bound image URLs require login
   and recheck current note permissions when used.
-- The Library groups the team filter and sort controls under **Filter & sort**
-  and shows the active team as a chip you can clear.
+- The Library has a multi-select team picker with a removable chip for each
+  selected team, and a separate sort dropdown.
   **View team notes** on a team's page opens `/notes` with that team selected.
-  The URL preserves the team, search, and sort when shared or refreshed.
+  The URL preserves the selected teams, search, and sort when shared or refreshed.
 - Note bodies and revision snapshots render Markdown, fenced Mermaid diagrams,
   and linked images. The editor includes a Markdown preview; external images
   load on request.
