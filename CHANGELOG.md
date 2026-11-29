@@ -29,6 +29,9 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   the behavior (suite is now 39 tests).
 
 ### Changed
+- **Notes search** uses ClickHouse's inverted text index to match all query
+  words across the current title and body, ignoring case. Results still respect
+  team membership and exclude deleted notes. Compose now uses ClickHouse 26.3 LTS.
 - Team notes now require current membership, including for the note author.
 - **Rebranded to Nothing Notes** (the product name introduced in the merged
   business case): UI now uses the logo lockup (auth screen, boot screen,
