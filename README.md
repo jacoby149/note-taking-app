@@ -65,7 +65,7 @@ backend work.
 | --- | --- |
 | Framework | FastAPI + Uvicorn |
 | Validation / contracts | Pydantic v2 (`pydantic-settings`, `email-validator`) |
-| Database | ClickHouse 24 (append-only revision log) via the official `clickhouse-connect` client |
+| Database | ClickHouse 26.3 LTS (append-only revision log and inverted text index) via `clickhouse-connect` |
 | Auth | JWT (`PyJWT`) + bcrypt (`passlib`) |
 | Web UI | TypeScript + Vite (built with **Bun**), served by nginx which also proxies `/api` |
 | Tooling | **uv** (Python installs) and **Bun** (UI installs/builds), all wired into the Docker builds |
@@ -94,6 +94,20 @@ idempotently (`api/db/schema.sql`).
 - **Swagger UI:** http://localhost:8000/docs
 - **OpenAPI JSON:** http://localhost:8000/openapi.json
 - **Health:** http://localhost:8000/healthz
+
+**Upgrading an existing database:** Back up the ClickHouse data and follow the
+[ClickHouse upgrade guidance](https://clickhouse.com/docs/operations/update) for
+your installed version before deploying the new API. The API adds `notes_text_idx`
+on startup. Old notes are searchable immediately, but existing parts can fall
+back to a scan until indexed. To backfill them on the Compose database, run:
+
+```bash
+docker compose exec clickhouse clickhouse-client --user notes --password notes \
+  --database notes --query 'ALTER TABLE notes MATERIALIZE INDEX notes_text_idx'
+```
+
+Backfill runs in the background and can consume disk and CPU. It does not
+change note history.
 
 <details>
 <summary><b>Try it with curl</b></summary>
@@ -322,9 +336,8 @@ Honest reflection — what we'd do differently or add given more time:
   `LIMIT`/`OFFSET` natively) before data grows large.
 - **Hardening & security.** Add **rate limiting** (especially on register/login),
   enforce **HTTPS**, and consider stricter password policy than `min_length=8`.
-- **Better search.** We use `ILIKE` substring search for `?q=`. For real
-  full-text search we'd use **ClickHouse FTS** (`tokenbf_v1` / `ngrambf_v1`
-  bloom-filter indexes or `use_bloom_filter`) with ranking.
+- **Search ranking.** The ClickHouse text index matches whole words with `?q=`;
+  results are still ordered by last edit rather than relevance.
 - **Per-note granularity (if required).** If the product needs read-only team
   members or sharing a note with a single person, we'd extend the model with a
   `note_shares` event table *on top of* the current team model — B is a good

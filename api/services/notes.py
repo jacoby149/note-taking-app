@@ -15,6 +15,14 @@ from models.user import User
 from services.teams import get_active_team, is_team_member
 
 
+# Use the same Unicode word boundaries for the document and the query.
+# The document expression must match the index definition in db/schema.sql.
+_WORD_PATTERN = r"'[\\p{L}\\p{M}\\p{N}]+'"
+_SEARCH_WORDS = f"extractAll(lowerUTF8(concat(title, ' ', content)), {_WORD_PATTERN})"
+_QUERY_WORDS = f"extractAll(lowerUTF8(%(q)s), {_WORD_PATTERN})"
+_SEARCH_MATCH = f"hasAllTokens({_SEARCH_WORDS}, {_QUERY_WORDS})"
+
+
 def _to_revision(row: dict) -> NoteRevision:
     return NoteRevision(
         id=row["note_id"],
@@ -121,19 +129,15 @@ def list_notes(
 ) -> list[NoteRevision]:
     """Current state of the user's personal notes plus notes from every team
     they belong to. Deleted (tombstoned) notes are excluded. Optional
-    team filter and case-insensitive search over title + content."""
-    # Step 1 (inner): the LATEST revision of every note the user can see.
-    # `LIMIT 1 BY note_id` keeps one row per note — the current state.
-    # Step 2 (outer): drop tombstoned notes and apply the search — to the
-    # current state only, never to superseded revisions.
+    team filter and case-insensitive whole-word search over title + content."""
     if team_id is not None:
         get_active_team(db, team_id)
         if not is_team_member(db, user_id=user.id, team_id=team_id):
             raise PermissionDeniedError("You are not a member of that team")
-        inner = "team_id = %(t)s"
+        scope = "team_id = %(t)s"
         params: dict = {"t": team_id}
     else:
-        inner = (
+        scope = (
             "((created_by = %(u)s AND team_id = '')"
             " OR team_id IN ("
             "     SELECT team_id FROM team_members FINAL"
@@ -143,17 +147,27 @@ def list_notes(
         )
         params = {"u": user.id, "joined": MEMBER_JOINED}
 
+    q = q.strip() if q else ""
+    latest_scope = scope
+    if q:
+        # The index finds candidate IDs, not current revisions. Fetch the latest
+        # revision for each candidate even if that revision doesn't match, then
+        # recheck the text after LIMIT BY so old matches cannot leak through.
+        # A note's owner and team never change, so scope only needs to be checked
+        # when selecting candidates.
+        latest_scope = f"note_id IN (SELECT note_id FROM notes WHERE {scope} AND {_SEARCH_MATCH})"
+        params["q"] = q
+
     sql = (
         "SELECT * FROM ("
-        f"   SELECT * FROM notes WHERE {inner}"
+        f"   SELECT * FROM notes WHERE {latest_scope}"
         "   ORDER BY note_id, revision DESC LIMIT 1 BY note_id"
         ") WHERE event != %(deleted)s"
     )
     params["deleted"] = NOTE_DELETED
 
     if q:
-        sql += " AND (title ILIKE %(like)s OR content ILIKE %(like)s)"
-        params["like"] = f"%{q}%"
+        sql += f" AND {_SEARCH_MATCH}"
 
     sql += " ORDER BY occurred_at DESC, note_id"
     return [_to_revision(r) for r in query_rows(db, sql, params)]

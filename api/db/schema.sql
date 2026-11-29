@@ -68,3 +68,9 @@ CREATE TABLE IF NOT EXISTS notes (
     occurred_at DateTime64(3, 'UTC')   -- when this revision happened
 ) ENGINE = MergeTree()
 ORDER BY (note_id, revision);
+
+-- Add the index at startup on both new and existing databases. Old parts can
+-- still be searched before operators run MATERIALIZE INDEX (see README.md).
+ALTER TABLE notes ADD INDEX IF NOT EXISTS notes_text_idx
+    extractAll(lowerUTF8(concat(title, ' ', content)), '[\\p{L}\\p{M}\\p{N}]+')
+    TYPE text(tokenizer = array);

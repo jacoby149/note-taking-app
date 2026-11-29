@@ -32,7 +32,7 @@ def list_notes(
     user: CurrentUser,
     db: DbClient,
     team_id: str | None = Query(default=None, description="Only notes of this team."),
-    q: str | None = Query(default=None, min_length=1, description="Search in title/content."),
+    q: str | None = Query(default=None, min_length=1, description="Match all words in title and content."),
 ):
     """List the current state of the user's notes: personal notes plus notes
     from every team they belong to. Deleted notes are excluded. Optionally

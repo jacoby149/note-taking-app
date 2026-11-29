@@ -1,6 +1,6 @@
 services:
   clickhouse:
-    image: clickhouse/clickhouse-server:24.8-alpine
+    image: clickhouse/clickhouse-server:26.3-alpine
     restart: unless-stopped
     environment:
       CLICKHOUSE_USER: notes

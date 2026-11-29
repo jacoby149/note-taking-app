@@ -304,7 +304,7 @@ async function viewNotes(container: HTMLElement): Promise<void> {
       <button id="new-note" class="btn btn-primary">${icon('plus')} New note</button>
     </div>
     <div class="toolbar">
-      <div class="search-field">${icon('search')}<input id="search" type="search" aria-label="Search notes" placeholder="Search title or content…" /></div>
+      <div class="search-field">${icon('search')}<input id="search" type="search" aria-label="Search notes by keyword" placeholder="Search title or content…" /></div>
       <select id="team-filter" aria-label="Filter notes by team">
         <option value="">All notes</option>
         ${teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}
@@ -317,7 +317,8 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   const count = container.querySelector('#note-count')!;
   let request = 0;
 
-  const drawList = async (q: string, teamId: string) => {
+  const drawList = async (input: string, teamId: string) => {
+    const q = input.trim();
     const id = ++request;
     listEl.setAttribute('aria-busy', 'true');
     try {
