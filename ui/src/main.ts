@@ -86,9 +86,11 @@ type Route =
   | { name: 'teams' }
   | { name: 'team'; id: string };
 
-function notesUrl({ teamId = '', q = '', sort = 'recent' } = {}): string {
+function notesUrl({ teamIds = [], q = '', sort = 'recent' }: {
+  teamIds?: Iterable<string>; q?: string; sort?: string;
+} = {}): string {
   const params = new URLSearchParams();
-  if (teamId) params.set('team_id', teamId);
+  for (const id of teamIds) params.append('team_id', id);
   if (q) params.set('q', q);
   if (sort === 'team') params.set('sort', sort);
   return params.size ? `/notes?${params}` : '/notes';
@@ -304,7 +306,7 @@ type NotesLayout = 'list' | 'tiles';
 
 async function viewNotes(container: HTMLElement): Promise<void> {
   const params = new URLSearchParams(window.location.search);
-  const initialTeamId = params.get('team_id') ?? '';
+  const selectedTeams = new Set(params.getAll('team_id').filter(Boolean));
   const client = currentClient();
   const teams = (await client.listTeams()).sort((a, b) => a.name.localeCompare(b.name));
   const teamRanks = new Map(teams.map((team, index) => [team.id, index]));
@@ -327,36 +329,26 @@ async function viewNotes(container: HTMLElement): Promise<void> {
     </div>
     <div class="toolbar">
       <div class="search-field">${icon('search')}<input id="search" type="search" aria-label="Search notes by keyword" placeholder="Search title or content…" /></div>
-      <details class="library-options">
-        <summary class="btn btn-ghost">${icon('sliders')} Filter &amp; sort</summary>
-        <div class="library-options-panel">
-          <label>Filter by team
-            <select id="team-filter">
-              <option value="">All notes</option>
-              ${teams.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}
-              ${initialTeamId && !teamRanks.has(initialTeamId) ? `<option value="${esc(initialTeamId)}">Unavailable team</option>` : ''}
-            </select>
-          </label>
-          <label>Sort by
-            <select id="note-sort">
-              <option value="recent">Recently updated</option>
-              <option value="team">Team (A–Z)</option>
-            </select>
-          </label>
+      <details class="team-picker">
+        <summary class="btn btn-ghost">${icon('teams')} Filter by team</summary>
+        <div class="team-picker-panel" role="group" aria-label="Filter by team">
+          ${teams.map((t) => `
+            <label><input type="checkbox" value="${esc(t.id)}" /> <span>${esc(t.name)}</span></label>
+          `).join('') || '<p class="muted">You don’t belong to any teams yet.</p>'}
         </div>
       </details>
+      <select id="note-sort" class="library-sort" aria-label="Sort by">
+        <option value="recent">Recently updated</option>
+        <option value="team">Team (A–Z)</option>
+      </select>
       <div class="layout-switch" role="group" aria-label="Notes layout">
         <button type="button" class="btn" data-layout="list">${icon('list')} List</button>
         <button type="button" class="btn" data-layout="tiles">${icon('tiles')} Tiles</button>
       </div>
     </div>
     <div class="list-heading">
-      <div class="library-scope">
+      <div id="library-scope" class="library-scope">
         <h2>Notes</h2>
-        <button id="clear-team" type="button" class="badge badge-team" hidden>
-          ${icon('teams')} <span></span> ${icon('close')}
-        </button>
-        <span id="active-sort" class="muted" hidden>Team A–Z</span>
       </div>
       <span id="note-count" class="badge" aria-live="polite"></span>
     </div>
@@ -365,14 +357,12 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   const listEl = container.querySelector<HTMLElement>('#note-list')!;
   const count = container.querySelector('#note-count')!;
   const search = container.querySelector<HTMLInputElement>('#search')!;
-  const teamFilter = container.querySelector<HTMLSelectElement>('#team-filter')!;
   const sort = container.querySelector<HTMLSelectElement>('#note-sort')!;
-  const options = container.querySelector<HTMLDetailsElement>('.library-options')!;
-  const optionsButton = options.querySelector('summary')!;
-  const clearTeam = container.querySelector<HTMLButtonElement>('#clear-team')!;
-  const activeSort = container.querySelector<HTMLElement>('#active-sort')!;
+  const picker = container.querySelector<HTMLDetailsElement>('.team-picker')!;
+  const pickerButton = picker.querySelector('summary')!;
+  const teamChoices = picker.querySelectorAll<HTMLInputElement>('input');
+  const scope = container.querySelector('#library-scope')!;
   search.value = params.get('q') ?? '';
-  teamFilter.value = initialTeamId;
   sort.value = params.get('sort') === 'team' ? 'team' : 'recent';
 
   const layoutButtons = container.querySelectorAll<HTMLButtonElement>('.layout-switch button');
@@ -392,27 +382,40 @@ async function viewNotes(container: HTMLElement): Promise<void> {
     });
   });
   let request = 0;
-  let notes: Note[] = [];
+  let notes: Note[] | null = null;
 
   const updateSummary = () => {
-    const team = teamFilter.selectedOptions[0].textContent;
-    clearTeam.hidden = !teamFilter.value;
-    clearTeam.querySelector('span')!.textContent = team;
-    clearTeam.setAttribute('aria-label', `Clear team filter: ${team}`);
-    activeSort.hidden = sort.value !== 'team';
+    picker.classList.toggle('has-selection', selectedTeams.size > 0);
+    teamChoices.forEach((choice) => { choice.checked = selectedTeams.has(choice.value); });
+    scope.querySelectorAll('button').forEach((chip) => chip.remove());
+    for (const id of selectedTeams) {
+      const name = teamRanks.has(id) ? teamName(id)! : 'Unavailable team';
+      scope.insertAdjacentHTML('beforeend', `<button type="button" class="badge badge-team" data-team="${esc(id)}" aria-label="Remove ${esc(name)} filter">${icon('teams')} <span>${esc(name)}</span> ${icon('close')}</button>`);
+    }
   };
   updateSummary();
 
   const updateUrl = () => {
-    window.history.replaceState(null, '', notesUrl({ teamId: teamFilter.value, q: search.value, sort: sort.value }));
+    window.history.replaceState(null, '', notesUrl({ teamIds: selectedTeams, q: search.value, sort: sort.value }));
   };
 
-  const drawCards = () => {
-    if (!notes.length) return;
+  const drawList = () => {
+    if (!notes) return;
+    const matches = selectedTeams.size
+      ? notes.filter((note) => note.team_id !== null && selectedTeams.has(note.team_id))
+      : notes;
+    count.textContent = `${matches.length} ${matches.length === 1 ? 'note' : 'notes'}`;
+    if (!matches.length) {
+      listEl.innerHTML = search.value.trim() || selectedTeams.size
+        ? '<div class="empty"><strong>No matching notes</strong><p>Try a different search or team filter.</p></div>'
+        : `<div class="empty">${icon('notes')}<strong>Start with a note</strong><p>Create a note of your own, or run the demo to see a shared note’s history.</p><button class="btn btn-ghost" id="demo-from-empty">${icon('play')} Run the demo</button></div>`;
+      listEl.querySelector('#demo-from-empty')?.addEventListener('click', openDemo);
+      return;
+    }
     // Keep the API's newest-first order within each team and when switching back.
     const rows = sort.value === 'team'
-      ? [...notes].sort((a, b) => teamRank(a.team_id) - teamRank(b.team_id))
-      : notes;
+      ? [...matches].sort((a, b) => teamRank(a.team_id) - teamRank(b.team_id))
+      : matches;
     listEl.innerHTML = rows
       .map(
         (n) => `
@@ -438,25 +441,17 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   const refreshList = async () => {
     window.clearTimeout(debounce);
     const q = search.value.trim();
-    const teamId = teamFilter.value;
     const id = ++request;
     listEl.setAttribute('aria-busy', 'true');
     try {
-      const rows = await client.listNotes({ q: q || null, teamId: teamId || null });
+      // The API already limits results to notes the current user can access.
+      const rows = await client.listNotes({ q: q || null });
       if (id !== request || !listEl.isConnected) return;
       notes = rows;
-      count.textContent = `${rows.length} ${rows.length === 1 ? 'note' : 'notes'}`;
-      if (rows.length === 0) {
-        listEl.innerHTML = q || teamId
-          ? '<div class="empty"><strong>No matching notes</strong><p>Try a different search or team filter.</p></div>'
-          : `<div class="empty">${icon('notes')}<strong>Start with a note</strong><p>Create a note of your own, or run the demo to see a shared note’s history.</p><button class="btn btn-ghost" id="demo-from-empty">${icon('play')} Run the demo</button></div>`;
-        listEl.querySelector('#demo-from-empty')?.addEventListener('click', openDemo);
-        return;
-      }
-      drawCards();
+      drawList();
     } catch (e) {
       if (id === request) {
-        notes = [];
+        notes = null;
         count.textContent = '';
         listEl.innerHTML = `<div class="empty"><p class="error-text">${esc(apiErr(e))}</p></div>`;
       }
@@ -475,24 +470,34 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   const applyTeamFilter = () => {
     updateSummary();
     updateUrl();
-    void refreshList();
+    drawList();
   };
-  teamFilter.addEventListener('change', applyTeamFilter);
-  clearTeam.addEventListener('click', () => {
-    teamFilter.value = '';
+  teamChoices.forEach((choice) => choice.addEventListener('change', () => {
+    if (choice.checked) selectedTeams.add(choice.value);
+    else selectedTeams.delete(choice.value);
     applyTeamFilter();
-    optionsButton.focus();
+  }));
+  scope.addEventListener('click', (event) => {
+    const chip = (event.target as Element).closest<HTMLButtonElement>('button[data-team]');
+    if (!chip) return;
+    const index = [...selectedTeams].indexOf(chip.dataset.team!);
+    selectedTeams.delete(chip.dataset.team!);
+    applyTeamFilter();
+    const chips = scope.querySelectorAll<HTMLButtonElement>('button');
+    (chips[index] ?? chips[index - 1] ?? pickerButton).focus();
   });
-  options.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && options.open) {
-      options.open = false;
-      optionsButton.focus();
+  picker.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && picker.open) {
+      picker.open = false;
+      pickerButton.focus();
     }
   });
+  container.addEventListener('click', (event) => {
+    if (!picker.contains(event.target as Node)) picker.open = false;
+  });
   sort.addEventListener('change', () => {
-    updateSummary();
     updateUrl();
-    drawCards();
+    drawList();
   });
 
   await refreshList();
@@ -1094,7 +1099,7 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
       <section class="panel">
         <div class="team-notes-heading row-gap">
           <h3>Team notes</h3>
-          <a class="btn btn-ghost btn-sm" href="${esc(notesUrl({ teamId: team.id }))}">View team notes ${icon('arrow')}</a>
+          <a class="btn btn-ghost btn-sm" href="${esc(notesUrl({ teamIds: [team.id] }))}">View team notes ${icon('arrow')}</a>
           <button id="team-new-note" class="btn btn-ghost btn-sm">+ New</button>
         </div>
         <div class="card-list">
