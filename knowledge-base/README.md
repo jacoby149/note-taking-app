@@ -1,23 +1,33 @@
 # Port of Spain Notes — Knowledge Base
 
-Welcome! This folder is the **shared brain** for the project. If you (or a teammate,
-or a future you) pick this up cold, read this file first, then follow the numbered docs.
+Welcome! This folder is the **shared brain** for the project — what the
+note-taking app is, how it works, and where it's going. Per the AI Use Theory,
+this is the **root of trust**: everything else (logs, tests, changelog) checks
+against it, so keep it aligned with the code before trusting any of it. If you
+(or a teammate, or a future you) pick this up cold, read this file first, then
+follow the numbered docs. One topic per doc, structured Why / How / What — see
+[`ai-pack/knowledge-theories/`](../ai-pack/knowledge-theories/README.md) for how
+docs are organized, and
+[`ai-pack/ai-use-theory/`](../ai-pack/ai-use-theory/README.md) for the working
+method (orient → generate → compare → repair).
 
-**Port of Spain Notes** is a backend for a note-taking service aimed at **small teams
-who need a place to capture, organize, and share notes**. This repo contains only the
-**REST API** (FastAPI) and the infrastructure to run it (Docker Compose + ClickHouse).
+**Port of Spain Notes** is a backend for a note-taking service aimed at **small
+teams who need a place to capture, organize, and share notes**. This repo
+contains only the **REST API** (FastAPI) and the infrastructure to run it
+(Docker Compose + ClickHouse).
 
-The data layer is **append-only ClickHouse**: every edit and deletion is a new row in
-the note's revision log, so the full history of every note — including deleted ones —
-is always available (the audit trail).
+The data layer is **append-only ClickHouse**: every edit and deletion is a new
+row in the note's revision log, so the full history of every note — including
+deleted ones — is always available (the audit trail).
 
 ## What this service does
 
 - **Users** can sign up and sign in.
 - Users can **create teams** and add other users by email.
-- Users can create **notes** and save them either **personally** or **shared with a
-  team**.
-- Notes shared with a team are visible and editable by every member of that team.
+- Users can create **notes** and save them either **personally** or **shared
+  with a team**.
+- Notes shared with a team are visible and editable by every member of that
+  team.
 - Users can **see the full history of any note** (every revision, including the
   deletion event) — `GET /notes/{id}/history`.
 
