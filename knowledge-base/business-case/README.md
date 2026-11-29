@@ -1,4 +1,6 @@
-# Business Case — "git for notes"
+# Nothing Notes — "git for notes"
+
+<img src="./nothing-notes-logo.png" alt="Nothing Notes logo: two editing paths merge into one note" width="360">
 
 One topic in this folder: **who is this product for, and why will they stay?**
 The numbered docs answer *what* we build and *how*; this one answers *why it
