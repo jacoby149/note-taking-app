@@ -34,8 +34,8 @@ search, attributed revision history, and guided merges between saved revisions.
 You can also look up a deleted note's history by ID. Run it locally with
 [Docker Compose](#quick-start-docker).
 
-**Still to do:** Safe concurrent saves, restoring deleted notes, and a
-[company deployment profile](./knowledge-base/10-deployment-next-steps.md).
+**Not implemented yet:** Safe concurrent saves and restoring deleted notes
+to the Library.
 
 [Read the business case and design rationale](./knowledge-base/business-case/README.md) ·
 [View the deck (PDF)](./knowledge-base/business-case/deck/ui-plan.pdf) ·
@@ -296,19 +296,21 @@ image references and captions in the revision. See the
 
 ---
 
-## Next step: run it on AWS
+## What I would do with more time
 
-- Add employee sign-in through AWS IAM Identity Center (AWS SSO). Keep note
-  access governed by the app’s existing team memberships.
-- Run the containers on Amazon ECS. Expose the web app over HTTPS and keep the
-  database and image storage private. Put ordinary settings, such as service
-  addresses, in the ECS task definition.
-- Store credentials and signing keys as encrypted values in AWS Systems Manager
-  Parameter Store. Reference them from the task definition instead of putting
-  secret values in it.
+I’d focus on making Nothing Notes easy to run securely inside a company:
 
-See the [deployment plan](./knowledge-base/10-deployment-next-steps.md) for details.
-This is proposed work, not a requirement for running locally.
+- **Add employee single sign-on** through AWS IAM Identity Center (AWS SSO).
+  The app’s existing team memberships would still control who can open a note.
+- **Run the containers on Amazon ECS.** I’d serve the web app over HTTPS, keep
+  the database and image storage private, and put ordinary settings such as
+  service addresses in the ECS task definition.
+- **Keep secrets out of the task definition.** I’d store database credentials
+  and signing keys as encrypted values in AWS Systems Manager Parameter Store
+  and reference them from the task definition.
+
+The [deployment notes](./knowledge-base/10-deployment-next-steps.md) go into
+more detail. None of this is needed to run the app locally with Docker Compose.
 
 ---
 
