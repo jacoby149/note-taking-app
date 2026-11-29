@@ -164,7 +164,7 @@ Optional filters:
 | Query | Meaning |
 | --- | --- |
 | `?team_id=<uuid>` | Only notes of that team (you must be a member). |
-| `?q=planning` | Case-insensitive search in title + content. |
+| `?q=sprint%20planning` | All words must occur in the current title or body, in any order. Matches whole words, ignoring case; terms can be split across title and body. Whitespace alone behaves like no search; punctuation alone matches nothing. |
 
 **Response `200`** — `NoteOut[]`.
 

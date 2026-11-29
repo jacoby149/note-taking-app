@@ -1,5 +1,10 @@
 """Tests for note CRUD and the sharing/access model (the heart of ADR-1)."""
 
+from uuid import uuid4
+
+from database import schema_statements
+from services import notes as note_service
+
 
 def _register(client, email, full_name="User"):
     r = client.post(
@@ -107,13 +112,81 @@ def test_list_notes_filter_by_team(client):
     assert titles == {"InT1"}
 
 
-def test_list_notes_search(client):
+def test_list_notes_search_matches_all_whole_words_across_title_and_content(client):
     a = _register(client, "a@b.com")
-    client.post("/api/v1/notes", json={"title": "Sprint planning", "content": "stuff"}, headers=a)
-    client.post("/api/v1/notes", json={"title": "Groceries", "content": "milk"}, headers=a)
+    for title, content in (
+        ("Sprint planning", "Review—CAFÉ menu"),
+        ("Sprint planning follow-up", "Review cafés"),
+        ("Groceries", "Café menu"),
+    ):
+        assert client.post("/api/v1/notes", json={"title": title, "content": content}, headers=a).status_code == 201
 
-    titles = {n["title"] for n in client.get("/api/v1/notes?q=planning", headers=a).json()}
-    assert titles == {"Sprint planning"}
+    r = client.get("/api/v1/notes", params={"q": "café, PLANNING"}, headers=a)
+    assert r.status_code == 200, r.text
+    assert [n["title"] for n in r.json()] == ["Sprint planning"]
+    for q in ("plan", "%_!"):
+        r = client.get("/api/v1/notes", params={"q": q}, headers=a)
+        assert r.status_code == 200, r.text
+        assert r.json() == []
+    assert len(client.get("/api/v1/notes", params={"q": "  "}, headers=a).json()) == 3
+
+
+def test_list_notes_search_checks_latest_revision_and_tombstone(client):
+    a = _register(client, "a@b.com")
+    note = client.post("/api/v1/notes", json={"title": "Old", "content": "planning"}, headers=a).json()
+    url = f"/api/v1/notes/{note['id']}"
+    assert client.put(url, json={"content": "launch"}, headers=a).status_code == 200
+    assert client.get("/api/v1/notes?q=planning", headers=a).json() == []
+    assert [n["id"] for n in client.get("/api/v1/notes?q=launch", headers=a).json()] == [note["id"]]
+    assert client.delete(url, headers=a).status_code == 204
+    assert client.get("/api/v1/notes?q=launch", headers=a).json() == []
+
+
+def test_list_notes_search_respects_team_filter_and_membership(client):
+    a = _register(client, "a@b.com")
+    b = _register(client, "b@b.com")
+    team_id = _make_team(client, a)["id"]
+    members_url = f"/api/v1/teams/{team_id}/members"
+    assert client.post(members_url, json={"email": "b@b.com"}, headers=a).status_code == 201
+    for body in ({"title": "Private launch"}, {"title": "Team launch", "team_id": team_id}):
+        assert client.post("/api/v1/notes", json=body, headers=a).status_code == 201
+
+    assert [n["title"] for n in client.get("/api/v1/notes?q=launch", headers=b).json()] == ["Team launch"]
+    scoped = f"/api/v1/notes?q=launch&team_id={team_id}"
+    assert [n["title"] for n in client.get(scoped, headers=a).json()] == ["Team launch"]
+    user_id = client.get("/api/v1/auth/me", headers=b).json()["id"]
+    assert client.delete(f"{members_url}/{user_id}", headers=a).status_code == 204
+    assert client.get("/api/v1/notes?q=launch", headers=b).json() == []
+    assert client.get(scoped, headers=b).status_code == 403
+
+
+def test_list_notes_search_uses_text_index_and_finds_existing_notes(client, _ch, monkeypatch):
+    a = _register(client, "a@b.com")
+    _ch.command("ALTER TABLE notes DROP INDEX notes_text_idx")
+    assert client.post("/api/v1/notes", json={"title": "Legacy café"}, headers=a).status_code == 201
+    for statement in schema_statements():
+        _ch.command(statement)
+    assert client.post("/api/v1/notes", json={"title": "New café"}, headers=a).status_code == 201
+
+    # EXPLAIN doesn't show the candidate IN subquery's index. Check that the
+    # actual API query read postings from the text index instead.
+    marker = uuid4().hex
+
+    def query_with_marker(db, sql, parameters):
+        result = db.query(sql, parameters=parameters, settings={"log_comment": marker})
+        return [dict(zip(result.column_names, row)) for row in result.result_rows]
+
+    monkeypatch.setattr(note_service, "query_rows", query_with_marker)
+    r = client.get("/api/v1/notes", params={"q": "CAFÉ"}, headers=a)
+    assert r.status_code == 200, r.text
+    assert {n["title"] for n in r.json()} == {"Legacy café", "New café"}
+    _ch.command("SYSTEM FLUSH LOGS query_log")
+    postings = _ch.query(
+        "SELECT ProfileEvents['TextIndexUsedEmbeddedPostings'] FROM system.query_log "
+        "WHERE type = 'QueryFinish' AND log_comment = %(marker)s",
+        parameters={"marker": marker},
+    ).result_rows
+    assert postings and postings[0][0] > 0, postings
 
 
 def test_list_notes_filter_by_team_requires_membership(client):

@@ -319,7 +319,7 @@ async function viewNotes(container: HTMLElement): Promise<void> {
       <button id="new-note" class="btn btn-primary">${icon('plus')} New note</button>
     </div>
     <div class="toolbar">
-      <div class="search-field">${icon('search')}<input id="search" type="search" aria-label="Search notes" placeholder="Search title or content…" /></div>
+      <div class="search-field">${icon('search')}<input id="search" type="search" aria-label="Search notes by keyword" placeholder="Search title or content…" /></div>
       <details class="library-options">
         <summary class="btn btn-ghost">${icon('sliders')} Filter &amp; sort</summary>
         <div class="library-options-panel">
@@ -409,7 +409,7 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   let debounce: number | undefined;
   const refreshList = async () => {
     window.clearTimeout(debounce);
-    const q = search.value;
+    const q = search.value.trim();
     const teamId = teamFilter.value;
     const id = ++request;
     listEl.setAttribute('aria-busy', 'true');

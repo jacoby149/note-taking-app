@@ -17,7 +17,7 @@ MergeTree primary index is sparse: the sort key lets it skip groups of rows
 | --- | --- | --- |
 | Open one note or its history | `notes` is sorted by `(note_id, revision)`. Filtering by note ID prunes unrelated granules. | Full history still returns every revision and body for that note. The UI loads history as soon as it opens a note, so opening a heavily edited note isn't a bounded read end to end. |
 | List a team's notes or “my notes” | Filters by owner/team, chooses the latest revision per note, hides tombstones, then sorts by last activity. Owner and team are not in the sort key. | Even a small workspace can scan unrelated notes on a shared instance, and the latest-revision step still works through that workspace's revisions. The response includes full bodies and has no page limit. |
-| Search | Case-insensitive substring matching on the latest title and body. Running this after latest-revision selection correctly avoids matches in old text. | Same log scan as the list, plus text matching. Adding a text index on the raw log isn't the first fix: old revisions must not become search results. |
+| Search | The ClickHouse text index finds candidate note IDs within the user's scope. The query reads each candidate's latest revision and checks the words again, excluding tombstones and matches that occur only in history. | Selective terms narrow the current-state read. Common terms and matches in old revisions can still produce many candidates; parts without the index fall back to scanning. |
 | Membership and sign-in | `(team_id, user_id)` fits a point membership check. `FINAL` resolves the latest event. Listing by `user_id` alone doesn't have the leading team key; login by email doesn't have a matching sort key on `users`. | More memberships and accounts make these alternate lookup paths more expensive. A user-first membership lookup and an email lookup address different access patterns from note indexing. |
 | Save or soft-delete | Appends one full snapshot rather than rewriting old rows. | One synchronous insert per action can create many small parts at high write rates; full snapshots grow with edit count and body size. `max(revision) + 1` is a separate read before the insert and does not serialize concurrent edits and deletes. |
 
@@ -27,7 +27,7 @@ Source: [schema](../api/db/schema.sql), [note queries](../api/services/notes.py)
 
 ## What ClickHouse actually pruned
 
-On ClickHouse **24.8.14.39**, using the checked-in schema, a synthetic dataset
+Before the text index, on ClickHouse **24.8.14.39**, a synthetic dataset
 of **100,000 notes × 10 revisions across 100 teams** landed in one part.
 Notes were sorted by note ID with teams spread evenly across IDs. The
 `EXPLAIN indexes = 1` results for the note queries were:
@@ -94,7 +94,7 @@ would keep the snapshot up to date.
    freshness and rebuild behavior before switching readers. Any permanent
    purge must cover both the log and derived data.
 3. **Measure before adding more indexes or nodes.** Once reads are bounded,
-   measure whether search needs a text index on current state and whether
+   measure whether moving the text index to a current-state model helps and whether
    user-first membership or email lookup warrants a second layout. Watch
    active parts and merge backlog before changing the write path; if batching
    is needed, preserve the durability expected of a successful save. Adding API
