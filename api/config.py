@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     # Access tokens live for 24 hours by default.
     jwt_expire_minutes: int = 60 * 24
 
+    # --- Private note images --------------------------------------------------
+    minio_endpoint: str | None = None  # host:port, reachable only from the API
+    minio_access_key: str = ""
+    minio_secret_key: str = ""
+    minio_bucket: str = "note-images"
+    minio_secure: bool = True
+
 
 @lru_cache
 def get_settings() -> Settings:
