@@ -37,3 +37,20 @@ test('rich editor preserves private image references as Markdown image destinati
   expect(parsed.firstChild?.firstChild?.attrs.src).toBe(reference);
   expect(schema.nodeFromJSON(markdown.parse(markdown.serialize(parsed.toJSON()))).eq(parsed)).toBe(true);
 });
+
+test('multiple attached images round-trip at an inline insertion point', () => {
+  const ref = 'note-image:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  const parsed = schema.nodeFromJSON(markdown.parse(`Before ![Screenshot](${ref})![Diagram](${ref}) after`));
+  parsed.check();
+  expect(parsed.firstChild?.content.content.map((node) => node.type.name)).toEqual(['text', 'image', 'image', 'text']);
+  expect(schema.nodeFromJSON(markdown.parse(markdown.serialize(parsed.toJSON()))).eq(parsed)).toBe(true);
+});
+
+test('the image caption and alt text survive Markdown serialization independently', () => {
+  const ref = 'note-image:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  const doc = schema.node('doc', null, [schema.node('paragraph', null, [
+    schema.node('image', { src: ref, alt: 'Dashboard screenshot', title: 'The "weekly" view' }),
+  ])]);
+  const parsed = schema.nodeFromJSON(markdown.parse(markdown.serialize(doc.toJSON())));
+  expect(parsed.firstChild?.firstChild?.attrs).toMatchObject({ alt: 'Dashboard screenshot', title: 'The "weekly" view' });
+});

@@ -949,11 +949,12 @@ function mountDocumentEditor<T>(
       ${options.alternateTitle !== undefined && options.alternateTitle !== options.title ? '<button type="button" class="btn btn-ghost btn-sm" id="use-second-title">Use second title</button>' : ''}
       <div class="document-editor-tools">
         <div class="document-formatting" role="group" aria-label="Text formatting"></div>
-        ${options.imageAccess ? `<div class="editor-attachments">
+        <div class="editor-attachments">
+          ${options.imageAccess ? `
           <input id="note-image-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
-          <button id="note-image-upload" type="button" class="btn btn-ghost btn-sm" disabled>${icon('plus')} Upload image</button>
+          <button id="note-image-upload" type="button" class="btn document-format-button" aria-label="Upload image" title="Upload image" disabled>${icon('image')}</button>` : ''}
           <span id="note-image-status" class="muted" role="status"></span>
-        </div>` : ''}
+        </div>
         ${options.hint ? `<span class="hint">${esc(options.hint)}</span>` : ''}
       </div>
       <div class="note-body note-markdown document-content"><p class="muted" role="status">Loading editor…</p></div>
@@ -980,7 +981,7 @@ function mountDocumentEditor<T>(
   const error = form.querySelector<HTMLElement>('.form-error')!;
   const fileInput = form.querySelector<HTMLInputElement>('#note-image-file');
   const upload = form.querySelector<HTMLButtonElement>('#note-image-upload');
-  const imageStatus = form.querySelector<HTMLElement>('#note-image-status');
+  const imageStatus = form.querySelector<HTMLElement>('#note-image-status')!;
   if (team) team.value = options.sharing?.teamId ?? '';
   const initialTeam = team?.value;
   let editor: ReturnType<typeof import('./rich-note-editor')['mountRichNoteEditor']> | undefined;
@@ -1008,7 +1009,7 @@ function mountDocumentEditor<T>(
   void import('./rich-note-editor').then(({ mountRichNoteEditor }) => {
     if (disposed || !form.isConnected) return;
     content.replaceChildren();
-    editor = mountRichNoteEditor(content, toolbar, options.content, options.imageAccess);
+    editor = mountRichNoteEditor(content, toolbar, options.content, options.imageAccess, addImages);
     submit.disabled = false;
     if (upload) upload.disabled = false;
     if (options.title && document.activeElement === previouslyFocused) editor.focus();
@@ -1027,29 +1028,53 @@ function mountDocumentEditor<T>(
   });
 
   const imageAccess = options.imageAccess;
-  if (imageAccess && fileInput && upload && imageStatus) {
+  async function addImages(files: File[], position: number) {
+    if (!editor || saving || uploading) return;
+    if (!imageAccess || !upload) {
+      imageStatus.textContent = 'Save this note before adding images.';
+      return;
+    }
+    if (files.some((file) => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
+      imageStatus.textContent = 'Choose JPEG, PNG, or WebP images.';
+      return;
+    }
+    if (files.some((file) => file.size > 8 * 1024 * 1024)) {
+      imageStatus.textContent = 'Each image must be 8 MiB or smaller.';
+      return;
+    }
+    uploading = upload.disabled = submit.disabled = cancel.disabled = true;
+    // Keep the document stable so the paste/drop position remains valid until upload finishes.
+    editor.setLocked(true);
+    imageStatus.textContent = files.length === 1 ? 'Uploading image…' : 'Uploading images…';
+    const attachments: { src: string; alt: string }[] = [];
+    let uploadError = '';
+    try {
+      for (const file of files) {
+        try {
+          const { reference } = await imageAccess.client.uploadNoteImage(imageAccess.noteId, file);
+          const alt = file.name.replace(/\.[^.]+$/, '').replace(/[\r\n]/g, ' ').trim() || 'Attached image';
+          attachments.push({ src: reference, alt });
+        } catch (err) {
+          uploadError ||= apiErr(err);
+        }
+        if (disposed || !form.isConnected) return;
+      }
+      if (attachments.length) editor.insertAttachments(attachments, position);
+      const added = `${attachments.length === 1 ? 'Image added' : `${attachments.length} images added`}. Save the note to keep ${attachments.length === 1 ? 'it' : 'them'} in this revision.`;
+      imageStatus.textContent = [attachments.length ? added : '', uploadError].filter(Boolean).join(' ');
+    } catch (err) {
+      imageStatus.textContent = apiErr(err);
+    } finally {
+      uploading = upload.disabled = submit.disabled = cancel.disabled = false;
+      if (!disposed) editor.setLocked(false);
+    }
+  }
+  if (fileInput && upload) {
     upload.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', async () => {
+    fileInput.addEventListener('change', () => {
       const file = fileInput.files?.[0];
       fileInput.value = '';
-      if (!editor || !file || saving || uploading) return;
-      if (file.size > 8 * 1024 * 1024) {
-        imageStatus.textContent = 'Choose an image under 8 MiB.';
-        return;
-      }
-      uploading = upload.disabled = submit.disabled = cancel.disabled = true;
-      imageStatus.textContent = 'Uploading image…';
-      try {
-        const { reference } = await imageAccess.client.uploadNoteImage(imageAccess.noteId, file);
-        if (disposed || !form.isConnected) return;
-        const alt = file.name.replace(/\.[^.]+$/, '').replace(/[\r\n]/g, ' ').trim() || 'Attached image';
-        editor.insertAttachment(reference, alt);
-        imageStatus.textContent = 'Image added. Save the note to keep it in this revision.';
-      } catch (err) {
-        imageStatus.textContent = apiErr(err);
-      } finally {
-        uploading = upload.disabled = submit.disabled = cancel.disabled = false;
-      }
+      if (editor && file) void addImages([file], editor.imagePosition());
     });
   }
   const lock = (value: boolean) => {

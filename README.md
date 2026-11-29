@@ -23,19 +23,63 @@ the result as a new version so the team can see how it got there.
 dig through chat to reconstruct a decision or keep a second copy before editing
 a shared note.
 
-**Available today:** A REST API for private and team notes, search, and revision
-history, including looking up a deleted note's history by ID. Run it locally
-with [Docker Compose](#quick-start-docker).
+**Available today:** A web workspace and REST API for private and team notes,
+search, attributed revision history, and guided merges between saved revisions.
+You can also look up a deleted note's history by ID. Run it locally with
+[Docker Compose](#quick-start-docker).
 
-**Planned:** A TypeScript app with side-by-side comparisons and guided conflict
-resolution. Safe concurrent saves and restoring deleted notes still need
-backend work.
+**Planned:** Harden concurrent saves and add a way to restore deleted notes.
 
 [Read the business case](./knowledge-base/business-case/README.md) ·
 [View the deck (PDF)](./knowledge-base/business-case/deck/ui-plan.pdf) ·
 [Explore the knowledge base](./knowledge-base/README.md)
 
 ---
+
+## A look inside Nothing Notes
+
+### Sign in or create an account
+
+Open [localhost:3000](http://localhost:3000) after starting the app. Use your
+email and password to sign in, or select **Create account** and enter your
+name, email, and a password of at least eight characters. Both take you to
+your Notes Library.
+
+| Sign in | Create an account |
+| --- | --- |
+| <img src="./docs/screenshots/sign-in.png" alt="Sign-in form with email and password fields" width="300"> | <img src="./docs/screenshots/create-account.png" alt="Create account form with email, full name, and password fields" width="300"> |
+
+### Find notes in the Library
+
+Switch between tiles and a list, search across your notes, or filter by team.
+
+![Nothing Notes Library in Tiles view, showing personal and team notes](./docs/screenshots/library.png)
+
+### Edit in place
+
+Format the note as you write. Paste an image, drop it into the note, or use the
+picture icon. Add a caption below the image and save it with the revision.
+
+![Launch plan open in the rich editor with an attached staging graphic and a centered caption](./docs/screenshots/editor.png)
+
+### See what changed and who changed it
+
+Open History and select an older revision to read it without changing the latest
+note. Here, a screenshot and caption are saved in a new revision. The previous
+revision still shows the note as it was before the image was added.
+
+![An image is pasted and captioned, then History shows the version before the image was added](./docs/screenshots/versioned-image.gif)
+
+[View the revision history screenshot](./docs/screenshots/history.png)
+
+### Bring edits together
+
+Pick two saved revisions, review the passages that differ, and keep what belongs
+in the new draft. Saving the merge adds a revision without replacing either source.
+
+![Two saved revisions are compared, a passage is chosen, and the merge is saved as a new revision](./docs/screenshots/merge-revisions.gif)
+
+[View the merge review screenshot](./docs/screenshots/merge.png)
 
 ## Features
 
@@ -97,9 +141,10 @@ ClickHouse to be healthy, then creates its schema idempotently.
 - **OpenAPI JSON:** http://localhost:8000/openapi.json
 - **Health:** http://localhost:8000/healthz
 
-**Private image uploads:** Open a saved note, choose **Edit → Upload image**,
-and save the revision. JPEG, PNG and WebP are supported (up to 8 MiB and 16
-megapixels). Do not publish the MinIO port or make the bucket public. For a
+**Private image uploads:** Edit a saved note to use the picture icon, paste an
+image, or drop one onto the note body. Then save the revision. JPEG, PNG and
+WebP are supported (up to 8 MiB and 16 megapixels). Do not publish the MinIO
+port or make the bucket public. For a
 non-local deployment, set strong `JWT_SECRET`, `MINIO_ACCESS_KEY`, and
 `MINIO_SECRET_KEY` values. A separately managed S3-compatible store should use
 a private bucket and an API-only service account scoped to that bucket; set

@@ -38,31 +38,60 @@ const noteImageExtension = (access?: NoteImageAccess) => Image.extend({
   renderMarkdown(node) {
     const alt = String(node.attrs?.alt ?? '').replace(/[\\[\]]/g, '\\$&');
     const src = String(node.attrs?.src ?? '').replace(/[\r\n]/g, '').replace(/[\\<>]/g, '\\$&');
-    const title = String(node.attrs?.title ?? '').replace(/[\\"]/g, '\\$&');
+    const title = String(node.attrs?.title ?? '').trim().replace(/[\r\n]+/g, ' ').replace(/[\\"]/g, '\\$&');
     return `![${alt}](<${src}>${title ? ` "${title}"` : ''})`;
   },
   addNodeView() {
-    return ({ node }) => {
+    return ({ node, editor, getPos }) => {
       const dom = document.createElement('span');
-      dom.className = 'note-image';
+      dom.className = 'note-image-frame';
       dom.contentEditable = 'false';
+      const preview = dom.appendChild(document.createElement('span'));
       const { src, alt } = node.attrs;
       const attached = typeof src === 'string' ? noteAttachment(src) : undefined;
       if (attached) {
-        dom.className = 'note-attachment';
-        dom.textContent = 'Loading attached image…';
-        loadNoteAttachment(dom, attached.noteId, attached.imageId, alt ?? '', access);
+        preview.className = 'note-attachment';
+        preview.textContent = 'Loading attached image…';
+        loadNoteAttachment(preview, attached.noteId, attached.imageId, alt ?? '', access);
       } else if (typeof src === 'string' && noteImageUrl(src)) {
+        preview.className = 'note-image';
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn btn-ghost btn-sm';
         button.textContent = alt ? `Load image: ${alt}` : 'Load image';
-        dom.append(button);
-        enableNoteImage(dom, button, src, alt ?? '');
+        preview.append(button);
+        enableNoteImage(preview, button, src, alt ?? '');
       } else {
-        dom.textContent = alt ? `${alt} · Image unavailable` : 'Image unavailable';
+        preview.textContent = alt ? `${alt} · Image unavailable` : 'Image unavailable';
       }
-      return { dom, stopEvent: (event) => event.target instanceof HTMLButtonElement };
+      const caption = dom.appendChild(document.createElement('input'));
+      caption.type = 'text';
+      caption.className = 'note-image-caption';
+      caption.placeholder = 'Add caption…';
+      caption.setAttribute('aria-label', alt ? `Caption for ${alt}` : 'Image caption');
+      caption.value = node.attrs.title ?? '';
+      caption.readOnly = !editor.isEditable;
+      caption.addEventListener('input', () => {
+        const pos = getPos();
+        const current = pos === undefined ? null : editor.state.doc.nodeAt(pos);
+        if (!editor.isEditable || pos === undefined || current?.type !== node.type) return;
+        const title = caption.value || null;
+        if (title === current.attrs.title) return;
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, title }, current.marks));
+      });
+      caption.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.isComposing) event.preventDefault();
+      });
+      return {
+        dom,
+        update: (next) => {
+          if (next.type !== node.type || next.attrs.src !== src || next.attrs.alt !== alt) return false;
+          const title = next.attrs.title ?? '';
+          if (caption.value !== title) caption.value = title;
+          return true;
+        },
+        stopEvent: (event) => event.target === caption || event.target instanceof HTMLButtonElement,
+      };
     };
   },
 }).configure({ inline: true });
@@ -154,7 +183,10 @@ export const noteEditorExtensions = (access?: NoteImageAccess) => [
 
 export const noteEditorMarkdownOptions = { tokenizer, breaks: true, gfm: true };
 
-export function mountRichNoteEditor(host: HTMLElement, toolbar: HTMLElement, original: string, access?: NoteImageAccess) {
+export function mountRichNoteEditor(
+  host: HTMLElement, toolbar: HTMLElement, original: string, access: NoteImageAccess | undefined,
+  onImageFiles: (files: File[], position: number) => void,
+) {
   const editor: Editor = new Editor({
     element: host,
     injectCSS: false,
@@ -163,6 +195,39 @@ export function mountRichNoteEditor(host: HTMLElement, toolbar: HTMLElement, ori
     content: original,
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': 'Content', 'aria-multiline': 'true', 'data-placeholder': 'Start writing…' },
+      handleDOMEvents: {
+        paste: (view, event) => {
+          const clipboard = event.clipboardData;
+          if (!clipboard) return false;
+          const files = Array.from(clipboard.files).filter((file) => file.type.startsWith('image/'));
+          if (!files.length) return false;
+          event.preventDefault();
+          onImageFiles(files, view.state.selection.to);
+          return true;
+        },
+        dragover: (view, event) => {
+          if (!event.dataTransfer?.types.includes('Files')) return false;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = view.editable ? 'copy' : 'none';
+          host.classList.toggle('is-image-drop-target', view.editable);
+          return true;
+        },
+        dragleave: (view, event) => {
+          if (!(event.relatedTarget instanceof Node) || !view.dom.contains(event.relatedTarget)) {
+            host.classList.remove('is-image-drop-target');
+          }
+          return false;
+        },
+        drop: (view, event) => {
+          host.classList.remove('is-image-drop-target');
+          const files = Array.from(event.dataTransfer?.files ?? []);
+          if (!files.length) return false;
+          event.preventDefault();
+          const position = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+          onImageFiles(files, position ?? view.state.selection.to);
+          return true;
+        },
+      },
       transformPastedHTML: () => '',
       handlePaste: (view, event) => {
         const text = event.clipboardData?.getData('text/plain');
@@ -214,15 +279,23 @@ export function mountRichNoteEditor(host: HTMLElement, toolbar: HTMLElement, ori
     getMarkdown: () => editor.state.doc.eq(initial) ? original : editor.getMarkdown(),
     isDirty: () => !editor.state.doc.eq(initial),
     focus: () => editor.commands.focus('start'),
-    insertAttachment(src: string, alt: string) {
-      const image = { type: 'image', attrs: { src, alt } };
-      const added = editor.isEmpty
-        ? editor.chain().focus('start').insertContent(image).run()
-        : editor.chain().insertContentAt(editor.state.doc.content.size, { type: 'paragraph', content: [image] }).focus('end').run();
+    imagePosition: () => editor.state.selection.to,
+    insertAttachments(attachments: { src: string; alt: string }[], position: number) {
+      const { doc, schema } = editor.state;
+      const images = attachments.map((attrs) => ({ type: 'image', attrs }));
+      const $pos = doc.resolve(position);
+      const index = $pos.index();
+      const inline = $pos.parent.inlineContent && $pos.parent.canReplaceWith(index, index, schema.nodes.image);
+      // Code blocks can't hold an image; append a paragraph rather than changing the code.
+      const added = editor.commands.insertContentAt(
+        inline ? position : doc.content.size,
+        inline ? images : { type: 'paragraph', content: images },
+      );
       if (!added) throw new Error('Couldn’t insert the attached image.');
     },
     setLocked(locked: boolean) {
       editor.setEditable(!locked, false);
+      host.querySelectorAll<HTMLInputElement>('input.note-image-caption').forEach((caption) => { caption.readOnly = locked; });
       buttons.forEach((button) => { button.disabled = locked; });
     },
     destroy: () => editor.destroy(),

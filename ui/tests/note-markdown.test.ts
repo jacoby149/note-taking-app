@@ -19,3 +19,12 @@ test('keeps Mermaid source escaped and uses inert placeholders for external imag
   expect(html).not.toContain('<img');
   expect(html).not.toContain('<b>');
 });
+
+test('renders escaped image captions under private and linked images, separate from alt text', () => {
+  const ref = 'note-image:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  const html = renderNoteMarkdownHtml(`![Alt text](${ref} "Caption <plain>")\n\n![Link](https://example.test/photo.png "Linked caption")`);
+  expect(html).toContain('data-alt="Alt text"');
+  expect(html).toContain('Loading attached image…</span><span class="note-image-caption">Caption &lt;plain&gt;</span>');
+  expect(html).toContain('Load image: Link</button></span><span class="note-image-caption">Linked caption</span>');
+  expect(html).not.toContain('<img');
+});

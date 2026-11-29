@@ -9,6 +9,9 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
 ## [Unreleased] · Nothing Notes branding
 
 ### Added
+- In saved notes, paste or drop images into the editor or choose a file with the
+  picture icon. All three use the same private attachment upload.
+- Images can have editable captions that display centered underneath them.
 - **Merge revisions** in a live note’s History: select two timeline cards,
   review their differences in the document, and save a new revision that
   records both sources without changing prior versions.

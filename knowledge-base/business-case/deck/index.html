@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Notes that remember — business case & UI plan for Nothing Notes</title>
+<title>Notes that remember — Nothing Notes business case &amp; product tour</title>
 <script>
   // ?print=1 → linear print view (all slides stacked, one per page) — used for the PDF export.
   if (new URLSearchParams(location.search).get("print") === "1") document.documentElement.classList.add("printing");
@@ -85,13 +85,6 @@ nav > button:disabled { color: var(--faint); cursor: default; }
 .dots button { width: 6px; height: 6px; padding: 0; border: 0; border-radius: 1px; background: var(--border); cursor: pointer; }
 .dots button[aria-current="true"] { background: var(--foreground); }
 
-/* app-map table */
-table.map { width: 100%; border-collapse: collapse; font-size: 0.85em; margin-top: auto; }
-table.map th { text-align: left; font: 500 0.72em var(--font-mono); color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.06em; padding: 0.5em 0.7em; border-bottom: 1px solid var(--border); background: var(--muted); }
-table.map td { padding: 0.55em 0.7em; border-bottom: 1px solid var(--border); vertical-align: top; text-wrap: pretty; }
-table.map tr.star td { background: color-mix(in oklab, var(--git-green) 7%, transparent); }
-table.map .star-tag { padding: 0.1em 0.45em; border-radius: 2px; background: color-mix(in oklab, var(--git-green) 14%, transparent); color: var(--git-green); font: 500 0.8em var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; }
-
 /* wireframes */
 .wf { margin-top: auto; display: grid; font: 400 0.78em/1.45 var(--font-mono); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--card); }
 .wf-bar { display: flex; align-items: center; gap: 0.8em; padding: 0.5em 0.9em; background: var(--muted); border-bottom: 1px solid var(--border); }
@@ -120,9 +113,12 @@ table.map .star-tag { padding: 0.1em 0.45em; border-radius: 2px; background: col
 .wf-who .k { font-size: 0.8em; color: var(--faint); letter-spacing: 0.05em; text-transform: uppercase; }
 .wf-who .v { color: var(--foreground); }
 
-/* editor status line */
-.status { display: inline-block; margin-top: 0.9em; padding: 0.35em 0.8em; border: 1px solid var(--border); border-radius: 4px; background: var(--card); font: 400 0.8em var(--font-mono); color: var(--muted-foreground); }
-.status b { color: var(--git-green); font-weight: 500; }
+/* Product walkthrough: real app screenshots shared with the README. */
+.product-slide { padding: 4%; }
+.product-shot { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3.7fr); align-items: center; gap: 1.1em; }
+.product-shot h2 { text-wrap: initial; }
+.product-shot p { color: var(--muted-foreground); font-size: 0.85em; }
+.product-shot img { display: block; width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
 
 /* print / PDF export mode (?print=1): all slides stacked, one 16:9 page each */
 @page { size: 1280px 720px; margin: 0; }
@@ -136,6 +132,7 @@ table.map .star-tag { padding: 0.1em 0.45em; border-radius: 2px; background: col
   break-after: page; page-break-after: always;
 }
 .printing .slide:last-child { break-after: auto; page-break-after: auto; }
+.printing .product-slide { padding: 3.5% 4%; }
 .printing nav { display: none; }
 </style>
 </head>
@@ -143,10 +140,10 @@ table.map .star-tag { padding: 0.1em 0.45em; border-radius: 2px; background: col
 <main class="stage">
   <div class="deck" data-auto="deck">
     <section class="slide">
-      <p class="eyebrow">Business case → UI plan · Nothing Notes · Nov 2026</p>
+      <p class="eyebrow">Business case &amp; product tour · Nothing Notes · Nov 2026</p>
       <h1>Nothing is ever lost</h1>
       <p class="lede">Every edit kept — even the ones that collided. Why that wins, and the UI that makes every mistake recoverable.</p>
-      <p class="byline">Business case first, UI second · the API ships today · the UI is planned in Vite + React + TypeScript</p>
+      <p class="byline">Business case first, then a tour of the live workspace.</p>
     </section>
 
     <section class="slide">
@@ -164,11 +161,11 @@ table.map .star-tag { padding: 0.1em 0.45em; border-radius: 2px; background: col
 
     <section class="slide">
       <p class="eyebrow">Business case · the bet</p>
-      <h2>Work can't be lost — not to time, not to deletion, not to two people saving at once</h2>
+      <h2>Saved work should be easy to get back</h2>
       <ul class="points">
         <li><b>Every edit is permanent and attributed.</b> No retention ceiling, no expired audit trail.</li>
-        <li><b>Collisions are recoverable — we don't pick a winner.</b> Two racing saves both stay in the timeline; you see what each person did, merge them, and the merge becomes the next revision.</li>
-        <li><b>Deletion is recoverable.</b> A note can leave the list and still be read back — and put back. The app becomes the <i>safe</i> place.</li>
+        <li><b>A later edit doesn't erase an earlier one.</b> Compare saved revisions, choose which passages to keep, and save the result as a new revision.</li>
+        <li><b>Deletion doesn't erase history.</b> A deleted note leaves the Library, but its saved versions are still readable.</li>
         <li><b>Private by default.</b> A note is personal until it's shared with a team — no permission matrix.</li>
         <li><b>Yours to take.</b> Plain text, no format lock-in.</li>
       </ul>
@@ -192,15 +189,15 @@ table.map .star-tag { padding: 0.1em 0.45em; border-radius: 2px; background: col
         <div class="card is-new">
           <h3>Ours <span class="tag">Different</span></h3>
           <ul class="points">
-            <li>Two people edit one note: both edits stay, mergeable</li>
+            <li>Two people edit one note: compare and merge saved revisions</li>
             <li>History: permanent, complete, attributed</li>
-            <li>Deleted: recoverable, restorable</li>
+            <li>Deleted: saved versions remain readable</li>
             <li>Sharing: one team, private by default</li>
             <li>Notes: plain text, portable</li>
           </ul>
         </div>
       </div>
-      <p class="callout">Other apps pick a winner when two people edit. We sell you the log: nothing is ever lost, and every collision is recoverable.</p>
+      <p class="callout">The difference is the log: even when the latest note changes, the team can still see and build on earlier saved work.</p>
     </section>
 
     <section class="slide">
@@ -211,8 +208,8 @@ table.map .star-tag { padding: 0.1em 0.45em; border-radius: 2px; background: col
           <h3>The git mapping</h3>
           <ul class="points">
             <li><code>git log</code> → the note's full timeline</li>
-            <li><code>git diff</code> → any two revisions, side by side</li>
-            <li><code>git merge</code> → base + yours + theirs; the resolution lands as a new revision</li>
+            <li><code>git diff</code> → review passages that differ between two saved revisions</li>
+            <li><code>git merge</code> → choose what to keep from two saved revisions</li>
             <li><code>git blame</code> → an author on every revision</li>
             <li>dangling objects → history of <b>deleted</b> notes</li>
           </ul>
@@ -229,134 +226,47 @@ table.map .star-tag { padding: 0.1em 0.45em; border-radius: 2px; background: col
       <p class="callout">We sell the history side of git — log, diff, merge — not the real-time side. The log is the safety net; that honesty is part of the pitch.</p>
     </section>
 
+    <section class="slide product-slide">
+      <p class="eyebrow">Product tour · 01 / Library</p>
+      <div class="product-shot">
+        <div><h2>Find the note you need</h2><p>Personal and team notes live in one Library. Search or filter by team to get back to a decision.</p></div>
+        <img src="../../../docs/screenshots/library.png" alt="Nothing Notes Library in Tiles view with personal and team notes">
+      </div>
+    </section>
+
+    <section class="slide product-slide">
+      <p class="eyebrow">Product tour · 02 / Editor</p>
+      <div class="product-shot">
+        <div><h2>Keep the evidence with the decision</h2><p>Write in place. Paste a screenshot, add a caption, and save the context with the same revision.</p></div>
+        <img src="../../../docs/screenshots/editor.png" alt="Launch plan in the editor with a staging graphic and centered caption">
+      </div>
+    </section>
+
+    <section class="slide product-slide">
+      <p class="eyebrow">Product tour · 03 / Revision history</p>
+      <div class="product-shot">
+        <div><h2>See who changed the plan</h2><p>Ada opens Grace’s earlier revision without changing the latest note. Each saved version shows who wrote it and when.</p></div>
+        <img src="../../../docs/screenshots/history.png" alt="Grace's saved Launch plan revision open beside the attributed history timeline">
+      </div>
+    </section>
+
+    <section class="slide product-slide">
+      <p class="eyebrow">Product tour · 04 / Merge review</p>
+      <div class="product-shot">
+        <div><h2>Resolve a disagreement without losing either draft</h2><p>Review Ada’s Wednesday plan against Grace’s Friday plan. Keep the passages that belong in the new revision.</p></div>
+        <img src="../../../docs/screenshots/merge.png" alt="Merge review showing two rollout plans with controls to choose which passage to keep">
+      </div>
+    </section>
+
     <section class="slide">
-      <p class="eyebrow">The UI · stack</p>
-      <h2>Vite + React + TypeScript, thin on purpose</h2>
+      <p class="eyebrow">Roadmap</p>
+      <h2>What works today, and what comes next</h2>
       <ul class="points">
-        <li>A <code>ui/</code> Vite app next to the Python API; Vite dev proxy to <code>:8000</code>. The only backend touch is one CORS line.</li>
-        <li><b>TanStack Query</b> for server state — <code>['notes']</code>, <code>['note', id]</code>, <code>['history', id]</code> — cached, refetched after every mutation, optimistic saves.</li>
-        <li><b>CodeMirror 6</b> (plain-text mode) for the editor: monospace, line numbers, the git aesthetic without a rich-text model.</li>
-        <li><b>react-router</b> for screens; Tailwind for styling; git green/red accents for diffs and tombstones.</li>
-        <li><b>Auth:</b> JWT in memory, persisted to <code>localStorage</code>; a 401 interceptor bounces you back to login (tokens live 24h).</li>
+        <li><b>Today:</b> Capture and share notes, see who changed them, read deleted notes by ID, and merge two saved revisions.</li>
+        <li><b>Next:</b> Make simultaneous saves race-safe and let users restore deleted notes from history.</li>
+        <li><b>Not planned:</b> Live co-editing or branches. The goal is to recover saved work, not to replace a shared whiteboard.</li>
       </ul>
-      <p class="callout">No BFF, no server-side state in the UI. The API is stateless, and so is the client — every screen is a pure function of the REST contract.</p>
-    </section>
-
-    <section class="slide">
-      <p class="eyebrow">The UI · app map</p>
-      <h2>Six screens, two stars</h2>
-      <table class="map">
-        <tr><th>Route</th><th>Screen</th><th>API it drives</th></tr>
-        <tr><td><code>/login</code> · <code>/register</code></td><td>Auth card — one screen, two tabs</td><td><code>POST /auth/…</code></td></tr>
-        <tr><td><code>/</code></td><td>Dashboard — my notes (personal + teams), <code>?q=</code> search, team filter, new-note</td><td><code>GET /notes</code></td></tr>
-        <tr><td><code>/notes/:id</code></td><td>Editor — conflict-gated autosave, share badge, delete (two-step)</td><td><code>GET/PUT/DELETE /notes/{id}</code></td></tr>
-        <tr class="star"><td><code>/notes/:id/history</code></td><td><span class="star-tag">Star 1</span>&ensp;The timeline — revisions, diffs, restore, tombstones</td><td><code>GET /notes/{id}/history</code></td></tr>
-        <tr class="star"><td><code>/notes/:id/merge</code></td><td><span class="star-tag">Star 2</span>&ensp;The conflict screen — base / yours / theirs</td><td><code>GET /notes/{id}/history</code> + <code>PUT</code></td></tr>
-        <tr><td><code>/teams</code> · <code>/teams/:id</code></td><td>Teams — members, add by email (owner only)</td><td><code>GET/POST /teams/…</code></td></tr>
-      </table>
-    </section>
-
-    <section class="slide">
-      <p class="eyebrow">The UI · star 1 — the timeline</p>
-      <h2>History: log + diff + restore, one view</h2>
-      <div class="wf" aria-label="Wireframe of the history screen">
-        <div class="wf-bar">
-          <span class="title">Launch plan</span>
-          <span class="tab">Edit</span>
-          <span class="tab on">History</span>
-          <span class="badge">PosCrew</span>
-        </div>
-        <div class="wf-row tomb">
-          <span class="rev">r4</span><span>grace</span><span>2h ago</span><span class="evt">deleted</span>
-          <span class="act"><span class="btn">view</span></span>
-        </div>
-        <div class="wf-row">
-          <span class="rev">r3</span><span>ada</span><span>yesterday</span><span class="evt">updated</span>
-          <span class="act"><span class="btn">view</span><span class="btn">diff</span><span class="btn primary">restore</span></span>
-        </div>
-        <div class="wf-diff">
-          <div class="del">- ship it</div>
-          <div class="add">+ ship it — and test it</div>
-          <div class="add">+ add a staging deploy</div>
-        </div>
-        <div class="wf-row">
-          <span class="rev">r2</span><span>ada</span><span>yesterday</span><span class="evt">updated</span>
-          <span class="act"><span class="btn">view</span><span class="btn">diff</span></span>
-        </div>
-        <div class="wf-row">
-          <span class="rev">r1</span><span>ada</span><span>Mon</span><span class="evt">created</span>
-          <span class="act"><span class="btn">view</span></span>
-        </div>
-      </div>
-      <p class="callout">The note is deleted — it 404s in every live view — but the log is still open. Restore puts an old revision back as a new one (one small backend add: <code>PUT</code> today 404s on deleted notes).</p>
-    </section>
-
-    <section class="slide">
-      <p class="eyebrow">The UI · star 2 — collision recovery</p>
-      <h2>Two people edit the same note — nobody loses their work</h2>
-      <p class="story">Ada and Grace both have the launch plan open, and both save. In other apps, the last save silently eats the other's edits. Here, both edits stay in the log — so the app doesn't pick a winner. It shows you <b>exactly what each person changed since you opened the note</b>.</p>
-      <div class="wf" aria-label="Wireframe of the merge screen">
-        <div class="wf-bar">
-          <span class="title">Launch plan</span>
-          <span class="warn">collision — the note changed while you were editing</span>
-          <span class="badge">PosCrew</span>
-        </div>
-        <div class="wf-who">
-          <div><span class="k">base</span><span class="v">r3 — where you both started</span></div>
-          <div><span class="k">yours</span><span class="v">unsaved — 3 edits in the editor</span></div>
-          <div><span class="k">theirs</span><span class="v">r4 — grace, saved 2h ago</span></div>
-        </div>
-        <div class="wf-diff">
-          <div class="add">+ ship it — and test it</div>
-          <div class="conf">&lt;&lt; conflict · yours: "ship it — and test it" · theirs: "ship it, after QA" → pick one</div>
-          <div class="add">+ add a staging deploy</div>
-        </div>
-        <div class="wf-row">
-          <span>the merged note</span>
-          <span class="act"><span class="btn primary">save the merge → becomes r5</span></span>
-        </div>
-        <div class="wf-note">edits that don't overlap auto-merge — only the overlapping lines need you</div>
-      </div>
-      <p class="callout">The whole recovery: both edits are in the log, you see both sides, the merge becomes the next revision — r3 ada → r4 grace → r5 merged. And the merge link is shareable: its state is just (base, latest), both in the log.</p>
-    </section>
-
-    <section class="slide">
-      <p class="eyebrow">The UI · the daily screen</p>
-      <h2>The editor: fast capture, autosave that never clobbers</h2>
-      <ul class="points">
-        <li>Title input + CodeMirror body, plain text only — rich text stays a non-goal, and the log is about text.</li>
-        <li><b>Autosave is conflict-gated:</b> 800 ms debounce → if the note changed under you, it pauses and opens the merge screen instead of overwriting. Otherwise: save what changed, optimistically.</li>
-        <li>Share badge: <b>personal</b> or the team name. Chosen at creation, locked forever — the badge shows it's locked.</li>
-        <li>Delete is a two-step confirm; the note leaves the list and a small hint points at its still-open history.</li>
-      </ul>
-      <p class="status">status line&ensp;→&ensp;<b>saved · rev 4</b>&ensp;·&ensp;last edit by ada · 12:04Z</p>
-      <p class="byline">Capture stays one-keystroke-fast; the log quietly does the work underneath.</p>
-    </section>
-
-    <section class="slide">
-      <p class="eyebrow">Build</p>
-      <h2>Four small asks, three phases</h2>
-      <div class="cols">
-        <div class="card">
-          <h3>Asks to the API (small)</h3>
-          <ul class="points">
-            <li><code>revision</code> on <code>NoteOut</code> — load-bearing: powers the conflict gate</li>
-            <li>Resurrect endpoint — <code>PUT</code> 404s on deleted notes today</li>
-            <li>Race-safe revision numbers — <code>max+1</code> can collide on simultaneous saves</li>
-            <li>CORS for <code>ui/</code></li>
-          </ul>
-        </div>
-        <div class="card is-new">
-          <h3>Ship order <span class="tag">Demo first</span></h3>
-          <ul class="points">
-            <li>P1 · MVP: auth, dashboard, editor, teams</li>
-            <li>P2 · the differentiator: timeline, merge, restore</li>
-            <li>P3 · polish: trash, pagination, shortcuts</li>
-            <li>Honest limits stay visible: no invites, no team moves, no true logout</li>
-          </ul>
-        </div>
-      </div>
-      <p class="callout">Everything else runs on the API as it ships today. Tests, per the pyramid: Playwright against the real seams — two saves race → both revisions survive → merge → r5 appears.</p>
+      <p class="callout">Start with a real team decision. The value shows up when someone asks, “What did we agree to before this changed?”</p>
     </section>
   </div>
 </main>
