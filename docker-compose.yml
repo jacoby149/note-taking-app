@@ -1,0 +1,73 @@
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: notes
+      CLICKHOUSE_PASSWORD: notes
+      CLICKHOUSE_DB: notes
+    ports:
+      - "8123:8123"   # HTTP interface (used by the API and tests)
+      - "9000:9000"   # native interface (handy for the clickhouse CLI)
+    volumes:
+      - chdata:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_USER: notes
+      CLICKHOUSE_PASSWORD: notes
+      CLICKHOUSE_DATABASE: notes
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me-in-production}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-1440}
+      DEBUG: ${DEBUG:-false}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-notes-dev-minio}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-notes-dev-minio-change-in-production}
+      MINIO_SECURE: "false"
+    ports:
+      - "8000:8000"
+    networks: [default, media]
+
+  minio:
+    build:
+      context: ./infra
+      dockerfile: minio.Dockerfile
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-notes-dev-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-notes-dev-minio-change-in-production}
+      MINIO_BROWSER: "off"
+    volumes:
+      - image_data:/data
+    networks: [media]
+
+  # Demo UI (TypeScript, built with Vite, served by nginx).
+  # nginx proxies /api/ to the FastAPI service, so the browser uses one origin.
+  ui:
+    build: ./ui
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "3000:80"
+
+volumes:
+  chdata:
+  image_data:
+
+networks:
+  media:
+    internal: true

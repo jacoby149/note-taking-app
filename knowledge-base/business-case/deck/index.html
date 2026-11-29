@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nothing Notes — business case &amp; product tour</title>
+<script>
+  // ?print=1 → linear print view (all slides stacked, one per page) — used for the PDF export.
+  if (new URLSearchParams(location.search).get("print") === "1") document.documentElement.classList.add("printing");
+</script>
+<style>
+/* self-contained palette: renders the same in Conductor, any browser, and the PDF export */
+:root {
+  --background: #fbfbfd;
+  --muted: #f1f1f4;
+  --card: #ffffff;
+  --foreground: #1c1c21;
+  --muted-foreground: #5d5d68;
+  --faint: #a5a5b0;
+  --accent: #ececf1;
+  --highlight: #edf3ff;
+  --highlight-foreground: #274690;
+  --border: #dcdce3;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: var(--muted); color: var(--foreground); font-family: var(--font-sans); }
+code { font: 0.85em var(--font-mono); }
+
+.stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 20px; container-type: size; }
+.deck { position: relative; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; container-type: inline-size; }
+.slide {
+  position: absolute; inset: 0; display: none; flex-direction: column;
+  padding: 3.75% 5%; border: 1px solid var(--border); border-radius: 6px; background: var(--background);
+  font-size: 2.25cqw; line-height: 1.3;
+}
+.slide.is-active { display: flex; }
+.eyebrow { align-self: flex-start; padding: 0.25em 0.55em; border-radius: 3px; background: var(--highlight); color: var(--highlight-foreground); font: 700 0.7em/1.3 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
+.slide h1 { margin: auto 0 0.3em; font-size: 2.7em; line-height: 1.05; letter-spacing: -0.035em; text-wrap: balance; }
+.slide h2 { margin: 0.4em 0 0.35em; font-size: 1.8em; line-height: 1.1; letter-spacing: -0.03em; text-wrap: balance; }
+.slide p { margin: 0; text-wrap: pretty; }
+.lede { color: var(--muted-foreground); font-size: 1.05em; }
+.cover .lede { max-width: 30em; }
+.slide .byline { margin-top: auto; padding-top: 0.75em; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 0.85em; }
+
+.tiles { margin: 0.65em 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45em; }
+.tiles li { padding: 0.45em 0.65em; border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
+.tiles h3 { margin: 0 0 0.1em; font-size: 1em; }
+.tiles p, .points { color: var(--muted-foreground); }
+.points { margin: 0.35em 0 0; padding-left: 1.2em; display: grid; gap: 0.65em; }
+.points strong { color: var(--foreground); }
+.slide .callout { margin-top: auto; padding: 0.5em 0.7em; border-left: 3px solid var(--highlight-foreground); border-radius: 4px; background: var(--highlight); color: var(--highlight-foreground); font-weight: 600; }
+
+nav { flex: none; display: flex; align-items: center; justify-content: center; gap: 0; padding: 0 20px 16px; color: var(--muted-foreground); font: 400 12px/1 var(--font-mono); }
+nav > button, nav > span, nav > .dots { height: 30px; border: 1px solid var(--border); background: var(--background); }
+nav > * + * { margin-left: -1px; }
+nav > :first-child { border-radius: 4px 0 0 4px; }
+nav > :last-child { border-radius: 0 4px 4px 0; }
+nav > span { display: grid; place-items: center; padding: 0 12px; color: var(--muted-foreground); }
+nav > .dots { align-items: center; padding: 0 12px; }
+nav > button { width: 30px; color: var(--foreground); font: 500 14px/1 var(--font-sans); cursor: pointer; }
+nav > button:hover:not(:disabled) { background: var(--accent); }
+nav > button:disabled { color: var(--faint); cursor: default; }
+.dots { display: flex; gap: 6px; }
+.dots button { width: 6px; height: 6px; padding: 0; border: 0; border-radius: 1px; background: var(--border); cursor: pointer; }
+.dots button[aria-current="true"] { background: var(--foreground); }
+
+/* Product walkthrough: real app screenshots shared with the README. */
+.product-shot { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.55fr); grid-template-rows: minmax(0, 1fr); align-items: center; gap: 0.8em; }
+.product-shot h2 { text-wrap: initial; }
+.product-shot p { color: var(--muted-foreground); }
+.product-shot img { display: block; width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+
+/* On a narrow screen, keep text legible and let the active slide scroll. */
+@media (max-width: 680px) and (orientation: portrait) {
+  html:not(.printing) .stage { display: block; padding: 12px; overflow: auto; }
+  html:not(.printing) .deck { width: 100%; aspect-ratio: auto; }
+  html:not(.printing) .slide { position: relative; padding: 16px; font-size: 17px; }
+  html:not(.printing) .slide .callout, html:not(.printing) .slide .byline { margin-top: 1em; }
+  html:not(.printing) .cover h1 { margin-top: 0.7em; }
+  html:not(.printing) .tiles, html:not(.printing) .product-shot { grid-template-columns: 1fr; }
+  html:not(.printing) .product-shot { grid-template-rows: auto; }
+}
+
+/* print / PDF export mode (?print=1): all slides stacked, one 16:9 page each */
+@page { size: 1280px 720px; margin: 0; }
+.printing body { display: block; height: auto; background: var(--background); }
+.printing .stage { display: block; padding: 0; container-type: normal; }
+.printing .deck { position: static; display: block; width: 1280px; aspect-ratio: auto; }
+.printing .slide {
+  display: flex !important; position: relative; inset: auto;
+  width: 1280px; height: 720px; margin: 0 auto;
+  border: 0; border-radius: 0;
+  break-after: page; page-break-after: always;
+}
+.printing .slide:last-child { break-after: auto; page-break-after: auto; }
+.printing nav { display: none; }
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="deck" data-auto="deck">
+    <section class="slide cover">
+      <p class="eyebrow">Business case &amp; product tour</p>
+      <h1>Nothing Notes</h1>
+      <p class="lede">One place for team notes, with a history you can read, compare, and build on.</p>
+      <p class="byline">The problem, the decisions behind the product, and a tour of the workspace.</p>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">The problem</p>
+      <h2>Scattered notes make decisions hard to recover</h2>
+      <p class="lede">Teams of 2–10 keep notes in chats, docs, and personal scratchpads.</p>
+      <ul class="tiles" role="list">
+        <li><h3>Lost context</h3><p>What did we agree to before the plan changed?</p></li>
+        <li><h3>Overwritten edits</h3><p>One teammate’s save can hide another’s work.</p></li>
+        <li><h3>Risky cleanup</h3><p>People keep clutter because deleting feels final.</p></li>
+        <li><h3>Unclear access</h3><p>It’s hard to tell who can see which notes.</p></li>
+      </ul>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">The solution</p>
+      <h2>One Library, with a record of what changed</h2>
+      <ul class="tiles" role="list">
+        <li><h3>Read earlier versions</h3><p>See what changed, who saved it, and when.</p></li>
+        <li><h3>Bring edits together</h3><p>Compare two saved drafts and choose what to keep.</p></li>
+        <li><h3>Keep deleted history</h3><p>Remove a note from the Library without erasing its history.</p></li>
+        <li><h3>Share with a team</h3><p>Keep a note personal or give the whole team access.</p></li>
+      </ul>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">Design decision · storage</p>
+      <h2>Saving adds a version. It doesn’t replace one.</h2>
+      <ul class="points">
+        <li><strong>Edits:</strong> ClickHouse stores each save as a full snapshot, with its author and timestamp.</li>
+        <li><strong>Current note:</strong> The latest revision is what you see. There’s no separate copy to keep in sync.</li>
+        <li><strong>Deletion:</strong> A deletion record hides the note from the Library. Older snapshots stay readable by ID.</li>
+      </ul>
+      <p class="callout">The same record serves the current note and its history.</p>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">Design decision · sharing</p>
+      <h2>Personal by default. Shared with one team.</h2>
+      <ul class="points">
+        <li><strong>Personal notes:</strong> Only the creator can open them.</li>
+        <li><strong>Team notes:</strong> Current members can read and edit. No per-person settings on each note.</li>
+        <li><strong>Former members:</strong> Losing membership closes access to the note, its history, and its private attachments.</li>
+      </ul>
+      <p class="callout">One rule covers the current note and every earlier version.</p>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">Product tour · 01 / Library</p>
+      <div class="product-shot">
+        <div><h2>Find the right note</h2><p>Filter by team or search the latest version of each note, not old drafts.</p></div>
+        <img src="../../../docs/screenshots/library.png" alt="Nothing Notes Library in Tiles view with personal and team notes">
+      </div>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">Product tour · 02 / Editor</p>
+      <div class="product-shot">
+        <div><h2>Keep the evidence with the note</h2><p>Paste a screenshot and caption it. The reference stays with that saved version.</p></div>
+        <img src="../../../docs/screenshots/editor.png" alt="Launch plan in the editor with a staging graphic and centered caption">
+      </div>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">Product tour · 03 / Revision history</p>
+      <div class="product-shot">
+        <div><h2>See who changed the plan</h2><p>Ada can read Grace’s earlier draft without changing the latest note.</p></div>
+        <img src="../../../docs/screenshots/history.png" alt="Grace's saved Launch plan revision open beside the attributed history timeline">
+      </div>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">Product tour · 04 / Merge review</p>
+      <div class="product-shot">
+        <div><h2>Decide what to keep</h2><p>Ada says Wednesday; Grace says Friday. The team chooses. Saving records both source drafts.</p></div>
+        <img src="../../../docs/screenshots/merge.png" alt="Merge review showing two rollout plans with controls to choose which passage to keep">
+      </div>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">Design decisions · under the hood</p>
+      <h2>Keep the rules in one place</h2>
+      <ul class="tiles" role="list">
+        <li><h3>Shared access rules</h3><p>Services own access rules instead of repeating them in routes.</p></li>
+        <li><h3>No session store</h3><p>Signed tokens let each API server check requests independently.</p></li>
+        <li><h3>Explicit SQL</h3><p>Queries show how ClickHouse finds the latest note and keeps history intact.</p></li>
+        <li><h3>Markdown underneath</h3><p>Text stays readable outside the editor; private images stay access-controlled.</p></li>
+      </ul>
+    </section>
+
+    <section class="slide">
+      <p class="eyebrow">Roadmap</p>
+      <h2>What works today and what comes next</h2>
+      <ul class="points">
+        <li><strong>Today:</strong> Find and share notes, browse history, and merge saved drafts.</li>
+        <li><strong>Next:</strong> Safely handle simultaneous saves and restore deleted notes to the Library.</li>
+        <li><strong>As history grows:</strong> Page results and give browsing its own current-note view.</li>
+      </ul>
+      <p class="callout">We’re focused on recovering saved work, not live co-editing.</p>
+    </section>
+  </div>
+</main>
+<nav>
+  <button type="button" data-auto="prev" aria-label="Previous slide">‹</button>
+  <div class="dots" data-auto="dots"></div>
+  <span data-auto="count"></span>
+  <button type="button" data-auto="next" aria-label="Next slide">›</button>
+</nav>
+
+<script type="module">
+const auto = (name) => document.querySelector(`[data-auto="${name}"]`);
+const slides = [...auto("deck").querySelectorAll(".slide")];
+const dots = slides.map((_, i) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.setAttribute("aria-label", `Slide ${i + 1}`);
+  b.addEventListener("click", () => show(i));
+  auto("dots").append(b);
+  return b;
+});
+let current = 0;
+function show(i) {
+  current = Number.isInteger(i) ? Math.max(0, Math.min(slides.length - 1, i)) : 0;
+  slides.forEach((s, j) => s.classList.toggle("is-active", j === current));
+  dots.forEach((d, j) => d.setAttribute("aria-current", String(j === current)));
+  auto("count").textContent = `${current + 1} / ${slides.length}`;
+  auto("prev").disabled = current === 0;
+  auto("next").disabled = current === slides.length - 1;
+  document.querySelector(".stage").scrollTop = 0;
+}
+auto("prev").addEventListener("click", () => show(current - 1));
+auto("next").addEventListener("click", () => show(current + 1));
+addEventListener("keydown", (e) => {
+  if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); show(current + 1); }
+  if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); show(current - 1); }
+  if (e.key === "Home") show(0);
+  if (e.key === "End") show(slides.length - 1);
+});
+show(Number(new URLSearchParams(location.search).get("slide") ?? 1) - 1);
+</script>
+</body>
+</html>
