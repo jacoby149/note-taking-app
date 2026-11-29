@@ -17,6 +17,8 @@ os.environ.setdefault("CLICKHOUSE_USER", "notes")
 os.environ.setdefault("CLICKHOUSE_PASSWORD", "notes")
 os.environ.setdefault("CLICKHOUSE_DATABASE", "notes")
 
+import threading
+
 import pytest
 from clickhouse_connect import get_client
 from fastapi.testclient import TestClient
@@ -58,10 +60,24 @@ def _fresh_schema(_ch):
 
 @pytest.fixture
 def client(_ch):
-    """A TestClient whose `get_db` dependency is routed to the test database."""
+    """A TestClient whose `get_db` dependency is routed to the test database.
+
+    The override hands out a *thread-local* test client, mirroring production
+    (`database.get_client`): clickhouse-connect clients are session-scoped and
+    reject concurrent queries, so each worker thread gets its own.
+    """
+    tl = threading.local()
+    host = os.environ["CLICKHOUSE_HOST"]
+    port = int(os.environ["CLICKHOUSE_PORT"])
+    user = os.environ["CLICKHOUSE_USER"]
+    password = os.environ["CLICKHOUSE_PASSWORD"]
 
     def override_get_db():
-        yield _ch
+        c = getattr(tl, "client", None)
+        if c is None:
+            c = get_client(host=host, port=port, username=user, password=password, database=TEST_DATABASE)
+            tl.client = c
+        yield c
 
     app.dependency_overrides[get_db] = override_get_db
     try:

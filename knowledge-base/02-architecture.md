@@ -30,6 +30,12 @@
   INSERTs (one row per event / note revision); current state is derived at query
   time (see [Data model](#data-model)). No ORM is used — see
   [ADR-5](./04-decisions.md).
+- **One client per worker thread:** clickhouse-connect clients are
+  session-scoped and reject concurrent queries on the same instance. Since
+  FastAPI serves requests from a thread pool, `database.py` keeps a
+  thread-local client (lazily created, reused per thread) — a single shared
+  client 500s the moment the UI fires two requests at once (e.g. the note
+  detail loading history + team list in one burst).
 
 ## Layering
 

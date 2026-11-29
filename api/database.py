@@ -7,6 +7,7 @@ state is derived at query time with `ReplacingMergeTree` + `FINAL` — see
 """
 
 import logging
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated
@@ -17,30 +18,36 @@ from fastapi import Depends
 
 from config import settings
 
-logger = logging.getLogger("port_of_spain")
+logger = logging.getLogger("nothing_notes")
 
 SCHEMA_PATH = Path(__file__).parent / "db" / "schema.sql"
 
-_client: Client | None = None
+# clickhouse-connect clients are session-scoped: they reject concurrent
+# queries on the same instance ("Attempt to execute concurrent queries within
+# the same session"). FastAPI runs each request in a thread-pool worker, so
+# we give each worker thread its own long-lived client (lazily created and
+# reused for that thread's life).
+_thread_local = threading.local()
 
 
 def get_client() -> Client:
-    """The shared, long-lived ClickHouse client (created once per process)."""
-    global _client
-    if _client is None:
-        _client = _ch_get_client(
+    """The current thread's long-lived ClickHouse client (one per worker thread)."""
+    client: Client | None = getattr(_thread_local, "client", None)
+    if client is None:
+        client = _ch_get_client(
             host=settings.clickhouse_host,
             port=settings.clickhouse_port,
             username=settings.clickhouse_user,
             password=settings.clickhouse_password,
             database=settings.clickhouse_database,
         )
-    return _client
+        _thread_local.client = client
+    return client
 
 
 def get_db() -> Iterator[Client]:
-    """FastAPI dependency: the shared client (stateless per request, do not
-    close it — it is reused for the life of the process)."""
+    """FastAPI dependency: this request's thread-local client (do not close it
+    — it is reused for the life of the worker thread)."""
     yield get_client()
 
 

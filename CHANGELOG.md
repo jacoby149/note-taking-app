@@ -8,6 +8,15 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
 
 ## [Unreleased] · Nothing Notes branding
 
+### Fixed
+- **Concurrent requests returning 500.** The app shared one
+  `clickhouse-connect` client across all request threads, but that client is
+  session-scoped and rejects concurrent queries ("Attempt to execute
+  concurrent queries within the same session"). Any burst from the UI — e.g.
+  the note detail view loading history + team list in one round — 500'd. The
+  database layer now keeps a **thread-local client**; two regression tests pin
+  the behavior (suite is now 39 tests).
+
 ### Changed
 - **Rebranded to Nothing Notes** (the product name introduced in the merged
   business case): UI now uses the logo lockup (auth screen, boot screen,
