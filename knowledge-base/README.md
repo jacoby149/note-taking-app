@@ -1,0 +1,49 @@
+# Port of Spain Notes — Knowledge Base
+
+Welcome! This folder is the **shared brain** for the project. If you (or a teammate,
+or a future you) pick this up cold, read this file first, then follow the numbered docs.
+
+**Port of Spain Notes** is a backend for a note-taking service aimed at **small teams
+who need a place to capture, organize, and share notes**. This repo contains only the
+**REST API** (FastAPI) and the infrastructure to run it (Docker Compose).
+
+## What this service does
+
+- **Users** can sign up and sign in.
+- Users can **create teams** and add other users by email.
+- Users can create **notes** and save them either **personally** or **shared with a
+  team**.
+- Notes shared with a team are visible and editable by every member of that team.
+
+## Reading order
+
+| Doc | What it answers |
+| --- | --- |
+| [01-requirements.md](./01-requirements.md) | *What* do we build and *why*? Scope, user stories, and non-goals. |
+| [02-architecture.md](./02-architecture.md) | *How* is it built? System design, data model, and request flow. |
+| [03-api-spec.md](./03-api-spec.md) | *What are the exact endpoints*? Paths, methods, auth, request/response shapes. |
+| [04-decisions.md](./04-decisions.md) | *Why did we make the choices we made*? Our architecture decision records (ADRs). |
+
+## Quick pointers to the code
+
+| Concern | Where it lives |
+| --- | --- |
+| App entry point | `app/main.py` |
+| Configuration | `app/config.py` |
+| Database engine + session | `app/database.py` |
+| ORM models | `app/models.py` |
+| Pydantic request/response schemas | `app/schemas.py` |
+| Auth (JWT + password hashing) | `app/auth.py` |
+| Route handlers | `app/routers/` |
+| Tests | `tests/` |
+
+## Running it locally
+
+```bash
+cp .env.example .env          # then edit secrets if you like
+docker compose up --build     # starts Postgres + the API
+# API is served at http://localhost:8000  (Swagger UI at /docs)
+```
+
+See the root [README.md](../README.md) for the full developer experience and a
+curl-based API walkthrough.
