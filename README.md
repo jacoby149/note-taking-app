@@ -97,9 +97,10 @@ ClickHouse to be healthy, then creates its schema idempotently.
 - **OpenAPI JSON:** http://localhost:8000/openapi.json
 - **Health:** http://localhost:8000/healthz
 
-**Private image uploads:** Open a saved note, choose **Edit → Upload image**,
-and save the revision. JPEG, PNG and WebP are supported (up to 8 MiB and 16
-megapixels). Do not publish the MinIO port or make the bucket public. For a
+**Private image uploads:** Edit a saved note to use the picture icon, paste an
+image, or drop one onto the note body. Then save the revision. JPEG, PNG and
+WebP are supported (up to 8 MiB and 16 megapixels). Do not publish the MinIO
+port or make the bucket public. For a
 non-local deployment, set strong `JWT_SECRET`, `MINIO_ACCESS_KEY`, and
 `MINIO_SECRET_KEY` values. A separately managed S3-compatible store should use
 a private bucket and an API-only service account scoped to that bucket; set

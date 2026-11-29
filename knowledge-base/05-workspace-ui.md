@@ -42,9 +42,12 @@ a fenced `mermaid` block to edit its source alongside the live diagram. Broken
 diagrams still show their source. Standard `![description](https://…)` images
 are loaded only when the reader clicks to load them, and no referrer is sent to
 the host. Use those Markdown images instead of embedding an image inside a
-diagram. To upload a private image, save the note first, then choose **Upload
-image** in its editor. Saving records the private reference in that revision.
+diagram. In a saved note's editor, click the picture icon, paste an image with
+**⌘V** or **Ctrl+V**, or drop image files onto the note body. Saving records
+the private reference in that revision.
 Another note cannot reuse that reference.
+Type in the caption field below an image while editing. Captions are centered
+under their images and saved as Markdown image titles, separately from alt text.
 
 On a team's page, owners and admins see the member controls. Only the owner
 sees **Make admin**, **Make member**, and **Delete team**. Deleting a team
