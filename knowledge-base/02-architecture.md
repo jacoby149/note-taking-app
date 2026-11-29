@@ -9,24 +9,27 @@
                  │                                              │
                  │  routes/ ─▶ services/ ─▶ models/             │
                  │        │            │          │             │
-                 │      auth(JWT)   domain     SQLAlchemy ORM   │
+                 │      auth(JWT)   domain     ClickHouse SQL   │
                  │                  errors                      │
                  └────────┼──────────────────┼──────────────────┘
                           │                  │
                           ▼                  ▼
-                    ┌──────────┐      ┌──────────────┐
-                    │  JWT     │      │  PostgreSQL  │
-                    │  verify  │      │  (source of  │
-                    │  (state- │      │   truth)     │
-                    │  less)   │      └──────────────┘
-                    └──────────┘
+                    ┌──────────┐      ┌──────────────────┐
+                    │  JWT     │      │   ClickHouse     │
+                    │  verify  │      │ (append-only,    │
+                    │  (state- │      │  revision log +  │
+                    │  less)   │      │  current state)  │
+                    └──────────┘      └──────────────────┘
 ```
 
 - **Stateless API:** The only state lives in the database. Each request is
   authenticated independently via a JWT, so any number of app containers can sit
   behind a load balancer.
-- **Postgres as source of truth:** All reads/writes go through SQLAlchemy ORM
-  models.
+- **ClickHouse as the store:** The API talks to ClickHouse through the official
+  `clickhouse-connect` client. The database is **append-only**: the app only ever
+  INSERTs (one row per event / note revision); current state is derived at query
+  time (see [Data model](#data-model)). No ORM is used — see
+  [ADR-5](./04-decisions.md).
 
 ## Layering
 
@@ -42,9 +45,11 @@ top level. Each layer has one job:
    those to status codes via an exception handler.
 3. **Schemas** (`schemas/`) — Pydantic v2 models that define the public contract
    (validation + serialization). These are the API's *types*.
-4. **Models** (`models/`) — SQLAlchemy 2.0 typed models, **one file per table**
-   (`user`, `team`, `team_member`, `note`), plus the engine/session factory in
-   `database.py`.
+4. **Models** (`models/`) — domain dataclasses, **one file per entity**
+   (`user`, `team`, `team_member`, `note`). In an append-only column store the
+   "model" of a note is a *revision* (one log row), not a mutable row. The
+   ClickHouse client + query/insert helpers live in `database.py`, and the DDL in
+   `db/schema.sql`.
 
 ```
 routes/notes.py ──▶ services/notes.py ──▶ models/note.py
@@ -58,60 +63,63 @@ This trade-off is documented in [04-decisions.md](./04-decisions.md) (ADR-3).
 
 ## Data model
 
-```
-┌────────────┐       ┌──────────────────────┐       ┌────────────┐
-│    User    │ 1   * │      TeamMember      │ *   1 │    Team    │
-│            │───────│  (join, has role)    │───────│            │
-│  id (PK)   │       │  team_id  (FK)       │       │  id (PK)   │
-│  email(UQ) │       │  user_id  (FK)       │       │  name      │
-│  pw_hash   │       │  role (owner|member) │       │  owner_id  │
-│  full_name │       └──────────────────────┘       │  (FK user) │
-└─────┬──────┘                                       └─────┬──────┘
-      │ 1                                                 1 │ *
-      │ *                                                 │ │
-┌─────┴──────┐                                         ┌───┴───────┐
-│    Note    │ *                                       │  TeamNote │
-│            │  (note.team_id ──FK──▶ Team)            │ (implicit │
-│  id (PK)   │                                         │  via FK)  │
-│  title     │                                         └───────────┘
-│  content   │
-│  created_by│──FK──▶ User
-│  team_id   │──FK──▶ Team  (NULL = personal note)
-│  created_at│
-│  updated_at│
-└────────────┘
-```
+ClickHouse is **append-only**, so the schema is an **event/revision model**: the
+app only ever INSERTs rows, and "current state" is derived at query time with
+`ReplacingMergeTree` + `FINAL` (full DDL in [`db/schema.sql`](../db/schema.sql)).
 
-### Tables
+### The tables
 
-- **`users`** — `id`, `email` (unique, indexed), `password_hash`, `full_name`,
-  `created_at`.
-- **`teams`** — `id`, `name`, `description`, `owner_id` (FK→users), `created_at`.
-- **`team_members`** — join table `team_id` + `user_id` + `role`
-  (`owner` | `member`). The *creating* user is always added as `owner`.
-- **`notes`** — `id`, `title`, `content`, `created_by` (FK→users),
-  `team_id` (FK→teams, **nullable**), `created_at`, `updated_at`.
+- **`users`** (`MergeTree`, `ORDER BY id`) — `id` (UUID string), `email`,
+  `password_hash`, `full_name`, `created_at`. Immutable: one row per user.
+- **`teams`** (`MergeTree`, `ORDER BY id`) — `id`, `name`, `description`,
+  `owner_id`, `created_at`. Immutable: one row per team.
+- **`team_members`** (`ReplacingMergeTree(seq)`, `ORDER BY (team_id, user_id)`) —
+  a **membership event log**: `team_id`, `user_id`, `event` (`joined`|`left`),
+  `seq` (monotonic per pair), `occurred_at`. The latest event per pair (max `seq`)
+  is the current membership. "Is X a member of team T?" =
+  `SELECT event FROM team_members FINAL WHERE team_id=T AND user_id=X`.
+- **`notes`** (`ReplacingMergeTree(revision)`, `ORDER BY note_id`) — the
+  **note revision log**: `note_id`, `revision` (1 on create, +1 per change),
+  `event` (`created`|`updated`|`deleted`), `title`, `content`, `team_id`
+  (`''` = personal), `created_by`, `created_at` (immutable), `occurred_at`.
+  The latest revision per `note_id` is the current state; **every historical
+  revision stays on disk** = the audit trail.
 
-### The key idea: `notes.team_id` is nullable
+### How "current state" and "history" are derived
 
-- `team_id = NULL` → **personal note**. Only the creator can see it.
-- `team_id = X`   → **team note**. Visible/editable to the creator *and* every
+| View | Query shape |
+| --- | --- |
+| Current state of a note | `SELECT * FROM notes FINAL WHERE note_id = ?` → one row (the latest revision); if `event = 'deleted'` the note is treated as gone (404) |
+| Full audit trail | `SELECT * FROM notes WHERE note_id = ? ORDER BY revision` → **no `FINAL`**: every revision, including the deletion tombstone |
+| "My notes" live list | `SELECT * FROM notes FINAL WHERE event != 'deleted' AND (created_by = me OR team_id IN (my teams))` |
+
+A **delete** therefore appends a `deleted` revision: the note disappears from
+live views immediately, but `GET /notes/{id}/history` still returns its entire
+life — that's the "back-pedal through the history" feature.
+
+### The sharing model (ADR-1), in this world
+
+- `team_id = ''` → **personal note**. Only the creator can see it.
+- `team_id = X` → **team note**. Visible/editable to the creator *and* every
   member of team X.
 
-This single nullable foreign key gives us the entire "private vs. shared" model
-without a separate permissions table — ideal for the small-team scope. See
-[ADR-1](./04-decisions.md).
+`team_id` (and `created_by`) are **immutable for the life of the note** — each
+revision copies them from the previous one — so the access check never has to
+look beyond a single revision, and sharing can't drift between revisions.
 
 ## Request flow (example: create a team note)
 
 1. Client sends `POST /api/v1/notes` with a `Bearer` token and a body
-   `{ "title": ..., "content": ..., "team_id": 7 }`.
+   `{ "title": ..., "content": ..., "team_id": "<uuid>" }`.
 2. The `get_current_user` dependency (in `services/auth.py`) verifies the JWT
    and loads the `User` — or raises `AuthenticationError` (→ 401).
 3. The route calls `note_service.create_note`, which checks the user is a
-   **member of team 7** — or raises `PermissionDeniedError` (→ 403).
-4. A `Note` row is created with `created_by = user.id`, `team_id = 7`.
-5. The route returns the `Note`; FastAPI serializes it through `NoteOut` as `201`.
+   **member of that team** (a `FINAL` query over the membership event log) — or
+   raises `PermissionDeniedError` (→ 403).
+4. A new revision row (`event='created'`, `revision=1`) is **appended** to the
+   `notes` table — with `created_by = user.id`, `team_id = "<uuid>"`.
+5. The route returns the `NoteRevision`; FastAPI serializes it through `NoteOut`
+   as `201`.
 
 ## Authentication
 
@@ -139,8 +147,14 @@ login is stored server-side, so there is no session store to scale.
 
 ## Scaling & operations
 
-- **Horizontal scale:** stateless app + shared Postgres ⇒ add app replicas.
-- **Migrations:** we use a startup `create_all` for simplicity (see ADR-2). For
-  production you'd adopt **Alembic** (see [What we'd change](../README.md)).
+- **Horizontal scale:** stateless app + a shared ClickHouse ⇒ add app replicas.
+  ClickHouse itself scales by adding nodes (it's a columnar MPP store); for the
+  small-team scale here a single server in a container is plenty.
+- **Append-only by design:** no row updates/deletes means no update contention,
+  no lost updates, and a durable, replayable log of every change. (See
+  [ADR-2](./04-decisions.md).)
+- **Schema:** `db/schema.sql` is executed idempotently at startup. Schema
+  *evolution* needs a versioned DDL strategy — see
+  [What we'd change](../README.md).
 - **Config:** all runtime knobs come from environment variables (12-factor).
 - **Health:** `GET /healthz` returns `200` when the app is up.

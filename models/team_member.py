@@ -1,26 +1,31 @@
-"""TeamMember — join table between users and teams, carrying a role."""
+"""TeamMembership — the current state of a (team, user) membership.
 
+Backed by the append-only `team_members` event log: every add/remove inserts a
+new event row ('joined' / 'left'); the latest event (max seq) is the current
+state, materialized here.
+"""
+
+from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+MEMBER_JOINED = "joined"
+MEMBER_LEFT = "left"
 
-from database import Base
+ROLE_OWNER = "owner"
+ROLE_MEMBER = "member"
 
 
-class TeamMember(Base):
-    __tablename__ = "team_members"
-    __table_args__ = (
-        UniqueConstraint("team_id", "user_id", name="uq_team_member"),
-    )
+@dataclass
+class TeamMembership:
+    team_id: str
+    user_id: str
+    role: str  # ROLE_OWNER | ROLE_MEMBER (derived from the team's owner)
+    event: str  # the latest event that produced this state ('joined' here)
+    occurred_at: datetime
+    email: str = ""
+    full_name: str = ""
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"), index=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    role: Mapped[str] = mapped_column(String(20), default="member")  # owner | member
-    joined_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-
-    team: Mapped["Team"] = relationship("Team", back_populates="members")
-    user: Mapped["User"] = relationship("User", back_populates="memberships")
+    @property
+    def id(self) -> str:
+        """The member's user id — what the API presents as the member id."""
+        return self.user_id

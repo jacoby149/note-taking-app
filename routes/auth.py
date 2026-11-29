@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from database import DbSession
+from database import DbClient
 from errors import AuthenticationError
 from schemas import Token, UserCreate, UserLogin, UserOut, UserRegisterResponse
 from services import auth as auth_service
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=UserRegisterResponse, status_code=201)
-def register(body: UserCreate, db: DbSession):
+def register(body: UserCreate, db: DbClient):
     """Create an account. Returns the new user plus a ready-to-use JWT."""
     user = auth_service.register_user(
         db, email=body.email, password=body.password, full_name=body.full_name
@@ -22,7 +22,7 @@ def register(body: UserCreate, db: DbSession):
 
 
 @router.post("/login", response_model=Token)
-def login(body: UserLogin, db: DbSession):
+def login(body: UserLogin, db: DbClient):
     """Exchange credentials for a JWT."""
     user = auth_service.authenticate_user(db, email=body.email, password=body.password)
     if user is None:

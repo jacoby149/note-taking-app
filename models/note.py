@@ -1,35 +1,38 @@
-"""Note — a piece of content, personal (team_id NULL) or team-shared.
+"""NoteRevision — one row of the append-only note revision log.
 
-This nullable `team_id` foreign key IS the sharing model (see knowledge-base
-ADR-1): NULL means "personal, creator only"; set means "shared with that team".
+A note's *current state* is its latest revision; its *history* is the list of
+all revisions, oldest first. Both are the same dataclass — the API just
+projects different fields.
+
+The `deleted` event is a tombstone: the note disappears from live views, but
+its full revision history remains available (the audit trail).
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+NOTE_CREATED = "created"
+NOTE_UPDATED = "updated"
+NOTE_DELETED = "deleted"
 
-from database import Base
 
+@dataclass
+class NoteRevision:
+    id: str
+    revision: int
+    event: str  # NOTE_CREATED | NOTE_UPDATED | NOTE_DELETED
+    title: str
+    content: str
+    team_id: str | None  # None = personal note
+    created_by: str
+    created_at: datetime  # immutable — when the note first existed
+    occurred_at: datetime  # when this revision happened
 
-class Note(Base):
-    __tablename__ = "notes"
+    @property
+    def updated_at(self) -> datetime:
+        """Current-state views expose the latest revision's time as updated_at."""
+        return self.occurred_at
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    title: Mapped[str] = mapped_column(String(255))
-    content: Mapped[str] = mapped_column(Text, default="")
-    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
-
-    creator: Mapped["User"] = relationship(
-        "User", back_populates="notes", foreign_keys=[created_by]
-    )
-    team: Mapped["Team | None"] = relationship(
-        "Team", back_populates="notes", foreign_keys=[team_id]
-    )
+    @property
+    def is_deleted(self) -> bool:
+        return self.event == NOTE_DELETED

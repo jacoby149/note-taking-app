@@ -1,51 +1,67 @@
 """Shared pytest fixtures.
 
-The whole suite runs against a single in-memory SQLite database, so it needs no
-Docker or external Postgres. The app is pointed at `sqlite://` *before* it is
-imported, and the request DB session is overridden to use a shared
-`StaticPool` engine (one connection, so every session sees the same data).
+The suite runs against a real ClickHouse server (started by Docker Compose),
+using its own `notes_test` database so it never touches the app's `notes` db.
+A fresh schema is created before every test, so tests are isolated.
+
+    docker compose up -d clickhouse
+    pytest
 """
 
 import os
 
-# Force a self-contained database for the test run, before the app is imported.
-os.environ["DATABASE_URL"] = "sqlite://"
+# Point the app at the local ClickHouse. Values match docker-compose.yml.
+os.environ.setdefault("CLICKHOUSE_HOST", "localhost")
+os.environ.setdefault("CLICKHOUSE_PORT", "8123")
+os.environ.setdefault("CLICKHOUSE_USER", "notes")
+os.environ.setdefault("CLICKHOUSE_PASSWORD", "notes")
+os.environ.setdefault("CLICKHOUSE_DATABASE", "notes")
 
 import pytest
+from clickhouse_connect import get_client
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from database import Base, get_db
+import database as db_mod
+from database import get_db
 from main import app
 
-engine = create_engine(
-    "sqlite://",
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
+TEST_DATABASE = "notes_test"
+
+
+@pytest.fixture(scope="session")
+def _ch():
+    """A client bound to the test database (created once per session)."""
+    host = os.environ["CLICKHOUSE_HOST"]
+    port = int(os.environ["CLICKHOUSE_PORT"])
+    user = os.environ["CLICKHOUSE_USER"]
+    password = os.environ["CLICKHOUSE_PASSWORD"]
+
+    admin = get_client(host=host, port=port, username=user, password=password, database="system")
+    admin.command(f"CREATE DATABASE IF NOT EXISTS {TEST_DATABASE}")
+
+    test_client = get_client(
+        host=host, port=port, username=user, password=password, database=TEST_DATABASE
+    )
+    yield test_client
+    admin.command(f"DROP DATABASE IF EXISTS {TEST_DATABASE}")
 
 
 @pytest.fixture(autouse=True)
-def _db():
-    """Fresh schema for every test, torn down afterwards."""
-    Base.metadata.create_all(bind=engine)
+def _fresh_schema(_ch):
+    """Drop + recreate the schema so every test starts from a clean state."""
+    for table in ("notes", "team_members", "teams", "users"):
+        _ch.command(f"DROP TABLE IF EXISTS {table}")
+    for statement in db_mod.schema_statements():
+        _ch.command(statement)
     yield
-    Base.metadata.drop_all(bind=engine)
 
 
 @pytest.fixture
-def client():
+def client(_ch):
     """A TestClient whose `get_db` dependency is routed to the test database."""
 
     def override_get_db():
-        db = TestingSessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
+        yield _ch
 
     app.dependency_overrides[get_db] = override_get_db
     try:

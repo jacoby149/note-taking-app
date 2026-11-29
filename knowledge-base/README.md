@@ -5,7 +5,11 @@ or a future you) pick this up cold, read this file first, then follow the number
 
 **Port of Spain Notes** is a backend for a note-taking service aimed at **small teams
 who need a place to capture, organize, and share notes**. This repo contains only the
-**REST API** (FastAPI) and the infrastructure to run it (Docker Compose).
+**REST API** (FastAPI) and the infrastructure to run it (Docker Compose + ClickHouse).
+
+The data layer is **append-only ClickHouse**: every edit and deletion is a new row in
+the note's revision log, so the full history of every note — including deleted ones —
+is always available (the audit trail).
 
 ## What this service does
 
@@ -14,6 +18,8 @@ who need a place to capture, organize, and share notes**. This repo contains onl
 - Users can create **notes** and save them either **personally** or **shared with a
   team**.
 - Notes shared with a team are visible and editable by every member of that team.
+- Users can **see the full history of any note** (every revision, including the
+  deletion event) — `GET /notes/{id}/history`.
 
 ## Reading order
 
@@ -32,9 +38,10 @@ The app is organized as **routes → services → models**:
 | --- | --- |
 | App entry point (top level) | `main.py` |
 | Configuration | `config.py` |
-| Database engine + session | `database.py` |
+| ClickHouse client + query/insert helpers | `database.py` |
+| Append-only schema (DDL) | `db/schema.sql` |
 | Domain errors (mapped to HTTP in `main.py`) | `errors.py` |
-| ORM models — one file per table | `models/` (`user`, `team`, `team_member`, `note`) |
+| Domain models (dataclasses) — one file per entity | `models/` (`user`, `team`, `team_member`, `note`) |
 | Pydantic request/response schemas | `schemas/` (`auth`, `teams`, `notes`) |
 | Business logic (rules, queries, permission checks) | `services/` (`auth`, `teams`, `notes`) |
 | API route handlers (thin) | `routes/` (`auth`, `teams`, `notes`) |
@@ -44,7 +51,7 @@ The app is organized as **routes → services → models**:
 
 ```bash
 cp .env.example .env          # then edit secrets if you like
-docker compose up --build     # starts Postgres + the API
+docker compose up --build     # starts ClickHouse + the API
 # API is served at http://localhost:8000  (Swagger UI at /docs)
 ```
 

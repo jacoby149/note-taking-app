@@ -1,8 +1,10 @@
 # Port of Spain Notes
 
 A **REST API** for a note-taking service built for **small teams who need a place
-to capture, organize, and share notes**. Built with **FastAPI** and **PostgreSQL**,
-runs anywhere with **Docker Compose**.
+to capture, organize, and share notes**. Built with **FastAPI** and an
+**append-only ClickHouse** data model — every edit and deletion is a row in the
+note's revision log, so the full history of every note (even deleted ones) is
+always available. Runs anywhere with **Docker Compose**.
 
 > 📚 **New here?** Read the
 > [knowledge base](./knowledge-base/README.md) first — it has the requirements,
@@ -20,6 +22,10 @@ runs anywhere with **Docker Compose**.
   - **Personal** (`team_id` omitted) → visible to the creator only, or
   - **Team-shared** (`team_id` set) → visible & editable by every member of that
     team.
+- **Full history / audit trail** — every update appends a new revision
+  (`GET /notes/{id}/history`); deleting a note appends a `deleted` tombstone, so
+  the note vanishes from live views but you can still **back-pedal through its
+  entire history**.
 - **List & search** — "my notes" returns your personal notes plus notes from every
   team you belong to; filter by team or full-text query.
 - **Operational** — `/healthz` liveness probe, clean JSON error handling, a Docker
@@ -31,11 +37,10 @@ runs anywhere with **Docker Compose**.
 | --- | --- |
 | Framework | FastAPI + Uvicorn |
 | Validation / contracts | Pydantic v2 (`pydantic-settings`, `email-validator`) |
-| ORM | SQLAlchemy 2.0 (typed) |
-| Database | PostgreSQL 16 (via Docker); SQLite for the test suite |
+| Database | ClickHouse 24 (append-only, `ReplacingMergeTree`) via the official `clickhouse-connect` client |
 | Auth | JWT (`PyJWT`) + bcrypt (`passlib`) |
 | Packaging | Docker + Docker Compose |
-| Tests | `pytest` + FastAPI `TestClient` |
+| Tests | `pytest` + FastAPI `TestClient` (against a real ClickHouse) |
 
 ---
 
@@ -48,8 +53,9 @@ cp .env.example .env        # optional — safe local defaults are built in
 docker compose up --build
 ```
 
-That starts **Postgres** (`db`) and the **API** (`api`). The API waits for the
-database to be healthy before booting.
+That starts **ClickHouse** (`clickhouse`) and the **API** (`api`). The API waits
+for the database to be healthy, then creates its schema idempotently
+(`db/schema.sql`).
 
 - **API:** http://localhost:8000
 - **Swagger UI:** http://localhost:8000/docs
@@ -78,36 +84,48 @@ curl -s -X POST $B/auth/register -H 'Content-Type: application/json' \
 curl -s -X POST $B/teams/$TID/members -H "Authorization: Bearer $TOK_A" \
   -H 'Content-Type: application/json' -d '{"email":"grace@x.com"}'
 
-# 4) Ada creates a note shared with the team
-curl -s -X POST $B/notes -H "Authorization: Bearer $TOK_A" \
+# 4) Ada creates a note shared with the team, then edits it
+NID=$(curl -s -X POST $B/notes -H "Authorization: Bearer $TOK_A" \
   -H 'Content-Type: application/json' \
-  -d "{\"title\":\"Launch plan\",\"content\":\"ship it\",\"team_id\":$TID}"
+  -d "{\"title\":\"Launch plan\",\"content\":\"ship it\",\"team_id\":\"$TID\"}" \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+curl -s -X PUT $B/notes/$NID -H "Authorization: Bearer $TOK_A" \
+  -H 'Content-Type: application/json' \
+  -d '{"content":"ship it — and test it"}'
 
 # 5) Grace logs in and reads Ada's note — she's a member, so she can
 TOK_B=$(curl -s -X POST $B/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"grace@x.com","password":"password123"}' \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
 curl -s "$B/notes" -H "Authorization: Bearer $TOK_B"
+
+# 6) Ada deletes the note, then retrieves its full audit trail
+curl -s -X DELETE $B/notes/$NID -H "Authorization: Bearer $TOK_A" -o /dev/null
+curl -s "$B/notes/$NID/history" -H "Authorization: Bearer $TOK_B"
 ```
 </details>
 
 ## Quick start (no Docker)
 
+You need a local ClickHouse server (any version ≥ 24).
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 
-# Use a local SQLite database for a dependency-free run
-export DATABASE_URL="sqlite:///./dev.db"
+# Defaults target http://localhost:8123 with user `notes`/`notes`;
+# adjust the CLICKHOUSE_* vars in .env if yours differs.
 uvicorn main:app --reload
 ```
 
 ## Running the tests
 
-The test suite is **self-contained** — it runs against an in-memory SQLite
-database and needs **no Docker or external services**:
+The suite runs against a **real ClickHouse** using its own `notes_test`
+database (a fresh schema is rebuilt before every test), so start the database
+first:
 
 ```bash
+docker compose up -d clickhouse
 pip install -r requirements-dev.txt
 pytest
 ```
@@ -126,26 +144,28 @@ level:
 ```
 ├── main.py                # app entry point: lifespan, /healthz, error mapping
 ├── config.py              # environment-driven settings
-├── database.py            # engine, session factory, declarative base
+├── database.py            # ClickHouse client + query/insert helpers + init_db
 ├── errors.py              # domain errors (raised by services, mapped to HTTP)
-├── models/                # SQLAlchemy ORM models — one file per table
+├── db/
+│   └── schema.sql         # the append-only schema (executed idempotently)
+├── models/                # domain models (dataclasses) — one file per entity
 │   ├── user.py
 │   ├── team.py
 │   ├── team_member.py
-│   └── note.py
+│   └── note.py            # NoteRevision — one row of the note revision log
 ├── schemas/               # Pydantic request/response schemas — per domain
 │   ├── auth.py
 │   ├── teams.py
 │   └── notes.py
 ├── services/              # business logic (HTTP-free)
 │   ├── auth.py            # JWT + bcrypt, register/login, current-user dep
-│   ├── teams.py           # teams + membership/ownership rules
-│   └── notes.py           # notes + the sharing/access rule
+│   ├── teams.py           # teams + membership/ownership rules (event log)
+│   └── notes.py           # the revision log + the sharing/access rule
 ├── routes/                # thin API routers (parse → call service → return)
 │   ├── auth.py            # /auth/register, /auth/login, /auth/me
 │   ├── teams.py           # /teams ...
-│   └── notes.py           # /notes ...
-├── tests/                 # pytest suite (SQLite in-memory, no Docker)
+│   └── notes.py           # /notes ... incl. /notes/{id}/history
+├── tests/                 # pytest suite (real ClickHouse, notes_test db)
 ├── knowledge-base/        # the "what we're building" docs (start here)
 ├── Dockerfile
 ├── docker-compose.yml
@@ -168,9 +188,10 @@ level:
 | `DELETE` | `/api/v1/teams/{id}/members/{uid}` | ✅ | Remove member (owner only) |
 | `POST` | `/api/v1/notes` | ✅ | Create a note (personal or team) |
 | `GET` | `/api/v1/notes` | ✅ | List your notes (`?team_id=`, `?q=`) |
-| `GET` | `/api/v1/notes/{id}` | ✅ | Read a note |
-| `PUT` | `/api/v1/notes/{id}` | ✅ | Update title/content |
-| `DELETE` | `/api/v1/notes/{id}` | ✅ | Delete a note |
+| `GET` | `/api/v1/notes/{id}` | ✅ | Read a note's current state (404 if deleted) |
+| `GET` | `/api/v1/notes/{id}/history` | ✅ | **Full revision history** (incl. after deletion) |
+| `PUT` | `/api/v1/notes/{id}` | ✅ | Update title/content (appends a revision) |
+| `DELETE` | `/api/v1/notes/{id}` | ✅ | Delete (appends a `deleted` tombstone) |
 | `GET` | `/healthz` | — | Liveness probe |
 
 Full request/response shapes: [knowledge-base/03-api-spec.md](./knowledge-base/03-api-spec.md).
@@ -182,30 +203,42 @@ Full request/response shapes: [knowledge-base/03-api-spec.md](./knowledge-base/0
 These are the choices that were genuinely debatable. Full reasoning lives in the
 [ADR](./knowledge-base/04-decisions.md).
 
-### 1. The sharing & permissions model (ADR-1)
-*The biggest decision.* How do small teams share notes without building a full
-permissions system? We compared:
+### 1. Append-only, event-sourced data model on ClickHouse (ADR-2)
+*The biggest decision.* A normal note app UPDATEs and DELETEs rows. We went the
+other way: the database is **ClickHouse** (a columnar, append-only store) and
+**every change is a new row**.
+
+- **Notes are a revision log.** `create` / each `update` / `delete` appends one
+  row to a `ReplacingMergeTree`, so the *latest revision per note* is the current
+  state (queried with `FINAL`) while **every historical revision stays on disk**.
+  That is the audit trail for free: `GET /notes/{id}/history` shows every
+  version — and even after a note is "deleted" (a `deleted` tombstone row), its
+  entire history is still retrievable. People can back-pedal through what their
+  notes used to say.
+- **Membership is an event log too** (`joined` / `left` rows; latest event wins),
+  and users/teams are immutable. There is no UPDATE or DELETE anywhere in the app.
+- The trade-off we accepted: no transactional row-updates and a heavier data path
+  for a classic OLTP workload — fine for small-team note volume, and it buys the
+  full-history feature a row-store would require custom tables to fake.
+
+### 2. The sharing & permissions model (ADR-1)
+How do small teams share notes without building a full permissions system? We
+compared:
 
 - **A.** Per-note sharing with individual users (a `note_shares` table) — most
   flexible.
-- **B.** Team-level sharing via a **nullable `team_id` on the note** — ✅ chosen.
+- **B.** Team-level sharing via a **`team_id` on the note** (empty = personal) —
+  ✅ chosen.
 - **C.** Full RBAC with granular capabilities — most powerful.
 
-We went with **B**: a note is either *personal* (`team_id = NULL`, creator only)
+We went with **B**: a note is either *personal* (`team_id` empty, creator only)
 or *team-shared* (visible to the creator + all members of that team). It matches
 the scope ("small teams"), is **safe by default** (a note is private until
-explicitly shared), and replaces an entire permissions table with **one nullable
-foreign key**. The cost: you can't share a single note with just one teammate,
-or make a team note read-only for some members — both documented as non-goals.
-
-### 2. Database & migration strategy (ADR-2)
-We run **PostgreSQL** under Docker as the real, durable, multi-user database, but
-the test suite uses **SQLite in-memory**. Because the app talks to the database
-purely through the SQLAlchemy engine, that dialect swap is nearly free — so tests
-run anywhere (no Docker, fast CI) while production uses a realistic DB. For schema
-management we used `Base.metadata.create_all()` at startup: zero-config for a
-greenfield project, but it can't evolve an existing schema, so **Alembic is the
-explicit next step**.
+explicitly shared), and replaces an entire permissions table with **one column**
+— which works even in an append-only world, because `team_id` is immutable for
+the life of a note (it's copied into every revision). The cost: you can't share a
+single note with just one teammate, or make a team note read-only for some
+members — both documented as non-goals.
 
 ### 3. Stateless JWT authentication (ADR-4)
 We chose **stateless JWT bearer tokens** over server-side sessions. It scales
@@ -220,28 +253,37 @@ address that.
 
 Honest reflection — what we'd do differently or add given more time:
 
-- **Adopt Alembic for migrations.** `create_all` is fine for a first version but
-  can't manage schema *changes* (adding a column, renaming a table). A real
-  project needs versioned, reversible migrations from day one.
+- **Schema versioning for ClickHouse.** The app executes `db/schema.sql`
+  idempotently at startup, which is fine for greenfield but doesn't manage schema
+  *evolution*. A real project needs a versioned DDL strategy (numbered migration
+  files + a schema_version tracker table), since `ALTER` on `ReplacingMergeTree`
+  has real rules.
+- **Current-state materialized view.** `SELECT ... FINAL` re-deduplicates at
+  query time, which costs as history grows. We'd add a **materialized view** that
+  maintains a hot "latest revision per note" table, so live views never touch
+  `FINAL` and history queries stay the only deep scans.
+- **Retention (TTL).** An endless revision log grows forever. We'd add
+  `TTL`-style retention policy — e.g. keep every revision for 90 days, then the
+  latest N revisions — while the audit endpoint keeps working for the retained
+  window.
 - **Real token revocation / logout.** Stateless JWTs can't be revoked. We'd add a
   **short-lived access token + refresh token** pair, and/or a **denylist** (e.g. in
   Redis) checked at verification, so users can actually log out.
 - **Pagination on list endpoints.** `/notes` and `/teams` currently return
-  everything a user can see. We'd add `?limit=`/`?cursor=` (keyset pagination)
-  before data grows large.
+  everything a user can see. We'd add `?limit=`/`?offset=` (ClickHouse handles
+  `LIMIT`/`OFFSET` natively) before data grows large.
 - **Hardening & security.** Add **rate limiting** (especially on register/login),
-  enforce **HTTPS**, set secure cookie/header policies, and consider a
-  **CSP**. Password policy could be stricter than `min_length=8`.
-- **Better search.** We use SQL `LIKE`/`ILIKE` for `?q=`. For real full-text
-  search we'd use **Postgres FTS** (or an external search service) with
-  ranking.
+  enforce **HTTPS**, and consider stricter password policy than `min_length=8`.
+- **Better search.** We use `ILIKE` substring search for `?q=`. For real
+  full-text search we'd use **ClickHouse FTS** (`tokenbf_v1` / `ngrambf_v1`
+  bloom-filter indexes or `use_bloom_filter`) with ranking.
 - **Per-note granularity (if required).** If the product needs read-only team
   members or sharing a note with a single person, we'd extend the model with a
-  `note_shares` table *on top of* the current team model — B is a good foundation
-  for that.
-- **CI & observability.** A **GitHub Actions** workflow running `pytest` + a lint
-  pass, plus **structured logging** and **Prometheus metrics** for real
-  observability.
+  `note_shares` event table *on top of* the current team model — B is a good
+  foundation for that.
+- **CI & observability.** A **GitHub Actions** workflow running `pytest` (with a
+  ClickHouse service) + a lint pass, plus **structured logging** and
+  **Prometheus metrics** for real observability.
 
 ---
 

@@ -40,7 +40,7 @@ def test_create_team_note_requires_membership(client):
 
 def test_create_team_note_unknown_team_404(client):
     a = _register(client, "a@b.com")
-    r = client.post("/api/v1/notes", json={"title": "X", "content": "y", "team_id": 99999}, headers=a)
+    r = client.post("/api/v1/notes", json={"title": "X", "content": "y", "team_id": "no-such-team"}, headers=a)
     assert r.status_code == 404
 
 

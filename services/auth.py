@@ -11,16 +11,26 @@ import jwt
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from passlib.context import CryptContext
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from config import settings
-from database import DbSession
+from database import DbClient, insert_row, query_one
 from errors import AuthenticationError, ConflictError
-from models import User
+from models import User, new_id, utcnow
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 _bearer_scheme = HTTPBearer(auto_error=False)
+
+_USER_COLUMNS = "id, email, password_hash, full_name, created_at"
+
+
+def _user_from_row(row: dict) -> User:
+    return User(
+        id=row["id"],
+        email=row["email"],
+        password_hash=row["password_hash"],
+        full_name=row["full_name"],
+        created_at=row["created_at"],
+    )
 
 
 # --- Passwords -------------------------------------------------------------- #
@@ -33,36 +43,37 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 # --- Tokens ----------------------------------------------------------------- #
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: str) -> str:
     """Create a signed JWT whose `sub` claim is the user id."""
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
-    payload = {"sub": str(user_id), "exp": expire}
+    payload = {"sub": user_id, "exp": expire}
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
 # --- Accounts --------------------------------------------------------------- #
-def register_user(db: Session, *, email: str, password: str, full_name: str) -> User:
-    """Create an account. Raises ConflictError if the email is already taken."""
-    if db.scalar(select(User).where(User.email == email)) is not None:
+def register_user(db: DbClient, *, email: str, password: str, full_name: str) -> User:
+    """Create an account (one append-only row). ConflictError if email is taken."""
+    existing = query_one(db, f"SELECT {_USER_COLUMNS} FROM users WHERE email = %(email)s LIMIT 1", {"email": email})
+    if existing is not None:
         raise ConflictError("Email already registered")
 
-    user = User(
-        email=email,
-        password_hash=hash_password(password),
-        full_name=full_name,
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+    user = User(id=new_id(), email=email, password_hash=hash_password(password), full_name=full_name, created_at=utcnow())
+    insert_row(db, "users", {
+        "id": user.id,
+        "email": user.email,
+        "password_hash": user.password_hash,
+        "full_name": user.full_name,
+        "created_at": user.created_at,
+    })
     return user
 
 
-def authenticate_user(db: Session, *, email: str, password: str) -> User | None:
+def authenticate_user(db: DbClient, *, email: str, password: str) -> User | None:
     """Return the user if the credentials are valid, otherwise None."""
-    user = db.scalar(select(User).where(User.email == email))
-    if user is None or not verify_password(password, user.password_hash):
+    row = query_one(db, f"SELECT {_USER_COLUMNS} FROM users WHERE email = %(email)s LIMIT 1", {"email": email})
+    if row is None or not verify_password(password, row["password_hash"]):
         return None
-    return user
+    return _user_from_row(row)
 
 
 # --- Request authentication ------------------------------------------------- #
@@ -70,7 +81,7 @@ def get_current_user(
     credentials: Annotated[
         HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)
     ],
-    db: DbSession,
+    db: DbClient,
 ) -> User:
     """Resolve the authenticated user from the Bearer token.
 
@@ -91,15 +102,11 @@ def get_current_user(
     sub = payload.get("sub")
     if sub is None:
         raise AuthenticationError()
-    try:
-        user_id = int(sub)
-    except (TypeError, ValueError):
-        raise AuthenticationError()
 
-    user = db.get(User, user_id)
-    if user is None:
+    row = query_one(db, f"SELECT {_USER_COLUMNS} FROM users WHERE id = %(id)s LIMIT 1", {"id": sub})
+    if row is None:
         raise AuthenticationError()
-    return user
+    return _user_from_row(row)
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

@@ -12,7 +12,7 @@ class MemberCreate(BaseModel):
 class MemberOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
+    id: str
     email: EmailStr
     full_name: str
     role: str
@@ -26,12 +26,11 @@ class TeamCreate(BaseModel):
 class TeamOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
+    id: str
     name: str
     description: str
-    owner_id: int
+    owner_id: str
     created_at: datetime
-    # Computed from the model's `member_count` property.
     member_count: int
 
 

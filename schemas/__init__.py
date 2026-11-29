@@ -5,7 +5,7 @@
 """
 
 from schemas.auth import Token, UserCreate, UserLogin, UserOut, UserRegisterResponse
-from schemas.notes import NoteCreate, NoteOut, NoteUpdate
+from schemas.notes import NoteCreate, NoteOut, NoteRevisionOut, NoteUpdate
 from schemas.teams import (
     MemberCreate,
     MemberOut,
@@ -22,6 +22,7 @@ __all__ = [
     "UserRegisterResponse",
     "NoteCreate",
     "NoteOut",
+    "NoteRevisionOut",
     "NoteUpdate",
     "MemberCreate",
     "MemberOut",

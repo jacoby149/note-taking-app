@@ -13,9 +13,12 @@ what's shared*.
 - **Share intentionally.** Notes are shared *with a team*, not with individual
   people. This keeps the permission model simple for small teams.
 - **Clear ownership.** Every note has a creator, and every team has an owner.
-- **Stateless, scalable API.** The service is a stateless REST API in front of a
-  relational database, so it can scale horizontally and be deployed anywhere
-  containers run.
+- **Keep the whole history.** Every edit (and the deletion) stays retrievable.
+  Notes are an append-only revision log, so a user can see what a note said at
+  any point — even after it's been deleted.
+- **Stateless, scalable API.** The service is a stateless REST API in front of an
+  append-only database (ClickHouse), so it can scale horizontally and be deployed
+  anywhere containers run.
 
 ## User stories
 
@@ -31,6 +34,8 @@ what's shared*.
 - **As a team member**, I can **list, read, and update** the team's notes.
 - **As a user**, I can **list my notes** (my personal notes + notes from teams I
   belong to).
+- **As a user**, I can **see the full history of a note** (every version, and the
+  deletion event) — even for a note that has been deleted.
 
 ## Non-goals (deliberately out of scope)
 
@@ -55,21 +60,22 @@ To keep this assessment focused, we explicitly do **not** build:
 | FR5 | A note can be **personal** (no team) or **team-shared** (linked to a team). |
 | FR6 | Access to a note is granted to its creator and, if team-shared, to all members of that team. |
 | FR7 | All mutating/read endpoints (except register/login) require a valid JWT. |
+| FR8 | Every note change appends a revision; the full revision history (including the deletion event) is retrievable at `GET /notes/{id}/history`. |
 
 ## Non-functional requirements
 
 | # | Requirement | Target |
 | --- | --- | --- |
 | NFR1 | **Security.** Passwords stored only as bcrypt hashes; tokens signed with a secret. | No plaintext secrets. |
-| NFR2 | **Portability.** Runs with `docker compose up`. | One command. |
-| NFR3 | **Testability.** Core logic covered by automated tests that don't need Docker. | CI-friendly. |
+| NFR2 | **Portability.** Runs with `docker compose up` (ClickHouse + API). | One command. |
+| NFR3 | **Testability.** Core logic covered by automated tests against a real ClickHouse in an isolated `notes_test` database. | Reproducible. |
 | NFR4 | **Observability.** Standard structured logs + a health endpoint. | `/healthz` returns 200. |
 | NFR5 | **Documentation.** A README and this knowledge base. | A new dev can run + extend it. |
 
 ## Acceptance (how "done" looks)
 
-1. `docker compose up --build` brings up Postgres + the API on `:8000`.
+1. `docker compose up --build` brings up ClickHouse + the API on `:8000`.
 2. Swagger UI at `/docs` lets you: register → create team → add member → create a
-   team note → list it.
-3. `pytest` passes locally without Docker (tests use SQLite in-memory).
+   team note → edit it → delete it → read its full history.
+3. `docker compose up -d clickhouse && pytest` passes (37 tests).
 4. The README explains setup, the API, and the design decisions.

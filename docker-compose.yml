@@ -1,30 +1,34 @@
 services:
-  db:
-    image: postgres:16-alpine
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: notes
-      POSTGRES_PASSWORD: notes
-      POSTGRES_DB: notes
+      CLICKHOUSE_USER: notes
+      CLICKHOUSE_PASSWORD: notes
+      CLICKHOUSE_DB: notes
     ports:
-      - "5432:5432"
+      - "8123:8123"   # HTTP interface (used by the API and tests)
+      - "9000:9000"   # native interface (handy for the clickhouse CLI)
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - chdata:/var/lib/clickhouse
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U notes -d notes"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
       interval: 3s
       timeout: 3s
-      retries: 10
+      retries: 15
 
   api:
     build: .
     restart: unless-stopped
     depends_on:
-      db:
+      clickhouse:
         condition: service_healthy
     environment:
-      # Points at the `db` service above (service discovery name = `db`).
-      DATABASE_URL: postgresql+psycopg://notes:notes@db:5432/notes
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_USER: notes
+      CLICKHOUSE_PASSWORD: notes
+      CLICKHOUSE_DATABASE: notes
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me-in-production}
       JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-1440}
       DEBUG: ${DEBUG:-false}
@@ -32,4 +36,4 @@ services:
       - "8000:8000"
 
 volumes:
-  pgdata:
+  chdata:

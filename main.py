@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from config import settings
-from database import engine, init_db
+from database import get_client, init_db
 from errors import AppError
 from routes import api_router
 
@@ -22,16 +22,17 @@ logger = logging.getLogger("port_of_spain")
 
 
 def _wait_for_db(tries: int = 15, delay: float = 1.0) -> None:
-    """Wait for the database to accept connections.
+    """Wait for ClickHouse to accept connections.
 
-    In Docker the Postgres service may take a moment to be ready even with a
+    In Docker the ClickHouse service may take a moment to be ready even with a
     healthcheck, so we retry briefly instead of failing the whole boot.
     """
+    client = get_client()
     last_exc: Exception | None = None
     for attempt in range(1, tries + 1):
         try:
-            with engine.connect():
-                return
+            client.ping()
+            return
         except Exception as exc:  # noqa: BLE001 - retry on any connection error
             last_exc = exc
             logger.warning("Database not ready (attempt %d/%d): %s", attempt, tries, exc)

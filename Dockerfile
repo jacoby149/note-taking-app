@@ -18,6 +18,7 @@ COPY models/ ./models/
 COPY schemas/ ./schemas/
 COPY services/ ./services/
 COPY routes/ ./routes/
+COPY db/ ./db/
 
 # Run as a non-root user.
 RUN useradd -m appuser && chown -R appuser:appuser /app

@@ -18,10 +18,14 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     debug: bool = False
 
-    # --- Database ------------------------------------------------------------
-    # Default points at the `db` service defined in docker-compose.yml.
-    # Override to `sqlite:///./dev.db` for a no-Docker local run.
-    database_url: str = "postgresql+psycopg://notes:notes@db:5432/notes"
+    # --- ClickHouse ----------------------------------------------------------
+    # Defaults target a local server for no-Docker dev runs; docker-compose.yml
+    # points these at the `clickhouse` service.
+    clickhouse_host: str = "localhost"
+    clickhouse_port: int = 8123
+    clickhouse_user: str = "notes"
+    clickhouse_password: str = "notes"
+    clickhouse_database: str = "notes"
 
     # --- Auth ----------------------------------------------------------------
     # In production, set a long random value. This default is for local dev only.
