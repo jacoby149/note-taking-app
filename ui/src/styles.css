@@ -41,9 +41,6 @@ button, input, select, textarea { font: inherit; }
 .sidebar-resources { margin-top: var(--space-5); border-top: 1px solid var(--line); padding-top: var(--space-4); }
 .resource-list a { gap: var(--space-2); font-size: var(--size-sm); }
 .resource-list a .icon:last-child { width: 14px; height: 14px; margin-left: auto; }
-.sidebar-footer { margin-top: auto; display: flex; align-items: flex-start; gap: var(--space-2); border-top: 1px solid var(--line); padding: var(--space-4) var(--space-2) 0; font-size: var(--size-xs); }
-.sidebar-footer .icon { color: var(--accent); }
-.sidebar-footer span { display: block; color: var(--muted); }
 
 /* Page layout and shared surfaces */
 .view { width: 100%; max-width: 1340px; margin: 0 auto; padding: clamp(22px, 4vw, 56px) clamp(18px, 4vw, 56px) 64px; }
@@ -335,7 +332,7 @@ textarea { resize: vertical; }
   .user-chip { padding: var(--space-1); }
   .workspace { display: block; }
   .sidebar { position: static; min-height: 0; padding: var(--space-2) var(--space-3); border-right: 0; border-bottom: 1px solid var(--line); }
-  .sidebar-label, .sidebar-footer { display: none; }
+  .sidebar-label { display: none; }
   .nav-list { display: flex; }
   .nav-list a { min-width: 96px; padding-block: var(--space-2); }
   .sidebar-resources { margin-top: var(--space-2); padding-top: var(--space-1); }

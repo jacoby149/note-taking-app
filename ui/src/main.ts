@@ -135,7 +135,7 @@ function renderAuth(app: HTMLElement): void {
     <div class="auth-wrap">
       <div class="auth-card">
         <h1 class="auth-brand"><img src="/nothing-notes-wordmark.png" alt="Nothing Notes" /></h1>
-        <p class="tagline">Git for notes. When edits collide, bring them together.</p>
+        <p class="tagline">Team notes with a history you can use.</p>
         <p class="muted auth-sub">Capture, share, and keep the whole history of your team's notes — even the deleted ones.</p>
         <div class="auth-tabs">
           <button id="tab-login" class="auth-tab active" type="button">Sign in</button>
@@ -261,7 +261,6 @@ function renderShell(app: HTMLElement, route: Route): void {
             <a href="https://github.com/jacoby149/note-taking-app/blob/dev/knowledge-base/business-case/deck/ui-plan.pdf" target="_blank" rel="noopener">${icon('presentation')} Business presentation ${icon('external')}</a>
           </nav>
         </div>
-        <div class="sidebar-footer">${icon('branch')}<div><strong>Git for notes</strong><span>Every revision has a home.</span></div></div>
       </aside>
       <main id="view" class="view"></main>
     </div>`;

@@ -209,7 +209,11 @@ note and team permissions separately.
   but append-only writes do not prevent concurrent version conflicts. (See
   [ADR-2](./04-decisions.md).)
 - **Schema:** `api/db/schema.sql` is executed idempotently at startup. Schema
-  *evolution* needs a versioned DDL strategy — see
-  [What we'd change](../README.md).
+  evolution will need versioned migrations; startup does not track which
+  changes have already been applied.
 - **Config:** all runtime knobs come from environment variables (12-factor).
+- **Image storage:** Compose exposes MinIO only to the API's internal Docker
+  network. Back up its `image_data` volume alongside ClickHouse. For a separate
+  S3-compatible store, keep the bucket private and give the API an account scoped
+  to that bucket. See [`api/.env.example`](../api/.env.example) for API settings.
 - **Health:** `GET /healthz` returns `200` when the app is up.
