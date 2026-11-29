@@ -212,9 +212,13 @@ volumes; both are needed to restore notes with their images.
 - **Single-team browsing can skip unrelated teams.** ClickHouse uses a
   projection grouped by team and note to avoid revisiting old revisions in the
   same data part. On a 500,000-revision fixture, the same team query went from
-  **62 of 62 granules to 1 of 62**. Existing data stays readable before the
-  optional backfill. Combined browsing and text search still use the log, and
-  lists are not paged.
+  **62 of 62 granules to 1 of 62**. A granule is a group of rows ClickHouse
+  reads together. The team-first index let it skip **61 groups** that couldn't
+  contain the requested team. The query returned the same 500 notes while
+  reading **8,192 rows instead of 500,000**—about **98% fewer rows**. That's
+  less data to process, not a claim about response time. Existing data stays
+  readable before the optional backfill. Combined browsing and text search
+  still use the log, and lists are not paged.
 - **API replicas don't solve database work or write races.** Stateless requests
   can go to any replica. The current `max(revision) + 1` read and subsequent
   insert do not serialize concurrent saves. Before claiming higher capacity,
