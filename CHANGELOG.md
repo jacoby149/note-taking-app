@@ -8,7 +8,15 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
 
 ## [Unreleased] · Nothing Notes branding
 
+### Added
+- A dark workspace with the merged Nothing Notes logo in the header, a
+  navigation rail, and a revision inspector beside the note. Select a revision
+  to read its snapshot without changing the note. The demo opens either the
+  live or deleted note's history.
+
 ### Fixed
+- The UI healthcheck now checks for a successful HTTP response instead of the
+  retired product name.
 - **Concurrent requests returning 500.** The app shared one
   `clickhouse-connect` client across all request threads, but that client is
   session-scoped and rejects concurrent queries ("Attempt to execute

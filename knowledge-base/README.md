@@ -42,6 +42,8 @@ deleted ones — is always available (the audit trail).
 | [02-architecture.md](./02-architecture.md) | *How* is it built? System design, data model, and request flow. |
 | [03-api-spec.md](./03-api-spec.md) | *What are the exact endpoints*? Paths, methods, auth, request/response shapes. |
 | [04-decisions.md](./04-decisions.md) | *Why did we make the choices we made*? Our architecture decision records (ADRs). |
+| [05-workspace-ui.md](./05-workspace-ui.md) | How the workspace and revision browser are organized. |
+| [06-clickhouse-scalability.md](./06-clickhouse-scalability.md) | Which reads use the sort key, what grows with history, and how to verify improvements. |
 | [business-case/README.md](./business-case/README.md) | *Who is this for, and why do they stay?* The business case and the "git for notes" positioning. |
 | [../CHANGELOG.md](../CHANGELOG.md) | *What changed, and when?* The record of notable changes (orientation signal). |
 

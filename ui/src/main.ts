@@ -1,3 +1,4 @@
+import './tokens.css';
 import './styles.css';
 
 import {
@@ -13,6 +14,7 @@ import {
   saveToken,
 } from './api';
 import { runDemo } from './demo';
+import { icon } from './icons';
 
 // ---------------------------------------------------------------------------
 // State & helpers
@@ -32,7 +34,7 @@ function esc(value: string): string {
 }
 
 function fmt(iso: string): string {
-  return new Date(iso).toLocaleString([], {
+  return parseDate(iso).toLocaleString([], {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -41,8 +43,13 @@ function fmt(iso: string): string {
   });
 }
 
+function parseDate(iso: string): Date {
+  // ClickHouse can return a UTC datetime without a timezone suffix.
+  return new Date(/(?:Z|[+-]\d{2}:\d{2})$/i.test(iso) ? iso : `${iso}Z`);
+}
+
 function timeAgo(iso: string): string {
-  const seconds = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  const seconds = Math.round((Date.now() - parseDate(iso).getTime()) / 1000);
   if (seconds < 60) return 'just now';
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} min ago`;
@@ -53,14 +60,14 @@ function timeAgo(iso: string): string {
   return fmt(iso);
 }
 
-let toastTimer: number | undefined;
 function toast(message: string, kind: 'error' | 'ok' = 'error'): void {
+  document.querySelector('.toast')?.remove();
   const el = document.createElement('div');
   el.className = `toast toast-${kind}`;
+  el.role = kind === 'error' ? 'alert' : 'status';
   el.textContent = message;
   document.body.appendChild(el);
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => el.remove(), kind === 'error' ? 6000 : 3000);
+  window.setTimeout(() => el.remove(), kind === 'error' ? 6000 : 3000);
 }
 
 function apiErr(e: unknown): string {
@@ -114,7 +121,7 @@ function renderAuth(app: HTMLElement): void {
   app.innerHTML = `
     <div class="auth-wrap">
       <div class="auth-card">
-        <img src="/logo.png" alt="Nothing Notes" class="auth-logo-img" />
+        <h1 class="auth-brand"><img src="/nothing-notes-wordmark.png" alt="Nothing Notes" /></h1>
         <p class="tagline">Git for notes. When edits collide, bring them together.</p>
         <p class="muted auth-sub">Capture, share, and keep the whole history of your team's notes — even the deleted ones.</p>
         <div class="auth-tabs">
@@ -125,7 +132,7 @@ function renderAuth(app: HTMLElement): void {
           <label>Email
             <input id="auth-email" type="email" required placeholder="you@example.com" />
           </label>
-          <label>Full name <span class="muted" id="name-hint">(new accounts)</span>
+          <label id="name-field">Full name
             <input id="auth-name" type="text" placeholder="Ada Lovelace" />
           </label>
           <label>Password
@@ -144,7 +151,7 @@ function renderAuth(app: HTMLElement): void {
   let mode: 'login' | 'register' = 'login';
   const form = app.querySelector<HTMLFormElement>('#auth-form')!;
   const nameInput = app.querySelector<HTMLInputElement>('#auth-name')!;
-  const nameHint = app.querySelector<HTMLSpanElement>('#name-hint')!;
+  const nameField = app.querySelector<HTMLLabelElement>('#name-field')!;
   const submitBtn = app.querySelector<HTMLButtonElement>('#auth-submit')!;
 
   const setMode = (m: 'login' | 'register') => {
@@ -152,7 +159,7 @@ function renderAuth(app: HTMLElement): void {
     app.querySelector('#tab-login')!.classList.toggle('active', m === 'login');
     app.querySelector('#tab-register')!.classList.toggle('active', m === 'register');
     nameInput.required = m === 'register';
-    nameHint.style.display = m === 'register' ? '' : 'none';
+    nameField.hidden = m !== 'register';
     submitBtn.textContent = m === 'login' ? 'Sign in' : 'Create account';
   };
   app.querySelector('#tab-login')!.addEventListener('click', () => setMode('login'));
@@ -176,12 +183,27 @@ function renderAuth(app: HTMLElement): void {
         const registered = await anon.register(email, password, name);
         saveToken(registered.access_token);
       }
-      window.location.hash = '#/notes';
-      await render();
+      navigate('#/notes');
     } catch (e) {
       errorEl.textContent = apiErr(e);
     }
   });
+}
+
+function navigate(hash: string): void {
+  if (window.location.hash === hash) void render();
+  else window.location.hash = hash;
+}
+
+function showDialog(html: string, label: string): HTMLDialogElement {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'dialog';
+  dialog.setAttribute('aria-label', label);
+  dialog.innerHTML = html;
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  return dialog;
 }
 
 // ---------------------------------------------------------------------------
@@ -189,28 +211,41 @@ function renderAuth(app: HTMLElement): void {
 // ---------------------------------------------------------------------------
 
 function renderShell(app: HTMLElement, route: Route): void {
+  const notesActive = route.name.startsWith('note');
+  const user = me!;
+  const initials = user.full_name.trim().split(/\s+/).slice(0, 2)
+    .map((part) => [...part][0] ?? '').join('').toUpperCase() || '?';
   app.innerHTML = `
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand"><b>Nothing Notes</b></div>
-        <nav class="tabs">
-          <a href="#/notes" class="${route.name.startsWith('note') ? 'active' : ''}">Notes</a>
-          <a href="#/teams" class="${route.name.startsWith('team') ? 'active' : ''}">Teams</a>
-        </nav>
+        <a class="brand" href="#/notes"><img src="/nothing-notes-wordmark.png" alt="Nothing Notes" /></a>
         <div class="topbar-right">
-          <button id="demo-btn" class="btn btn-ghost">▶ Run the demo</button>
-          <span class="user-chip" title="${esc(me!.email)}">${esc(me!.full_name)}</span>
-          <button id="logout-btn" class="btn btn-ghost">Sign out</button>
+          <button id="demo-btn" class="btn btn-ghost">${icon('play')} Run the demo</button>
+          <details class="account">
+            <summary class="user-chip" aria-label="Account: ${esc(user.full_name)}">
+              <span class="avatar" aria-hidden="true">${esc(initials)}</span><span class="account-name">${esc(user.full_name)}</span><span class="chevron" aria-hidden="true">⌄</span>
+            </summary>
+            <div class="account-menu"><span class="muted">${esc(user.email)}</span><button id="logout-btn" class="btn btn-ghost">Sign out</button></div>
+          </details>
         </div>
       </div>
     </header>
-    <main id="view" class="view"></main>`;
+    <div class="workspace">
+      <aside class="sidebar">
+        <p class="eyebrow sidebar-label">Workspace</p>
+        <nav class="nav-list" aria-label="Workspace">
+          <a href="#/notes" ${notesActive ? 'aria-current="page"' : ''}>${icon('notes')} Notes</a>
+          <a href="#/teams" ${!notesActive ? 'aria-current="page"' : ''}>${icon('teams')} Teams</a>
+        </nav>
+        <div class="sidebar-footer">${icon('branch')}<div><strong>Git for notes</strong><span>Every revision has a home.</span></div></div>
+      </aside>
+      <main id="view" class="view"></main>
+    </div>`;
 
   app.querySelector('#logout-btn')!.addEventListener('click', () => {
     clearToken();
     me = null;
-    window.location.hash = '';
-    render();
+    navigate('');
   });
   app.querySelector('#demo-btn')!.addEventListener('click', openDemo);
 
@@ -255,51 +290,66 @@ async function viewNotes(container: HTMLElement): Promise<void> {
   container.innerHTML = `
     <div class="page-head">
       <div>
-        <h2>Your notes</h2>
-        <p class="muted">Personal notes plus notes from every team you belong to. Deleted notes are gone from this list — but not gone from the store.</p>
+        <p class="eyebrow">Workspace / Library</p>
+        <h1>Your notes</h1>
+        <p class="muted">A home for your own notes and the ones you share with your teams.</p>
       </div>
-      <button id="new-note" class="btn btn-primary">+ New note</button>
+      <button id="new-note" class="btn btn-primary">${icon('plus')} New note</button>
     </div>
     <div class="toolbar">
-      <input id="search" type="search" placeholder="Search title or content…" />
-      <select id="team-filter">
+      <div class="search-field">${icon('search')}<input id="search" type="search" aria-label="Search notes" placeholder="Search title or content…" /></div>
+      <select id="team-filter" aria-label="Filter notes by team">
         <option value="">All notes</option>
         ${teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}
       </select>
     </div>
-    <div id="note-list" class="card-list"></div>`;
+    <div class="list-heading"><h2>Notes</h2><span id="note-count" class="badge" aria-live="polite"></span></div>
+    <div id="note-list" class="card-list note-list"></div>`;
 
   const listEl = container.querySelector('#note-list')!;
+  const count = container.querySelector('#note-count')!;
+  let request = 0;
 
   const drawList = async (q: string, teamId: string) => {
-    listEl.innerHTML = '<div class="loading">Loading…</div>';
+    const id = ++request;
+    listEl.setAttribute('aria-busy', 'true');
     try {
-      const rows = await currentClient().listNotes({ q: q || null, teamId: teamId || null });
+      const rows = await client.listNotes({ q: q || null, teamId: teamId || null });
+      if (id !== request || !listEl.isConnected) return;
+      count.textContent = `${rows.length} ${rows.length === 1 ? 'note' : 'notes'}`;
       if (rows.length === 0) {
-        listEl.innerHTML = `<div class="empty">No notes yet. Create one, or <a href="#" id="demo-from-empty">run the demo</a> to watch the backend do it.</div>`;
-        container.querySelector('#demo-from-empty')!.addEventListener('click', (e) => {
-          e.preventDefault();
-          openDemo();
-        });
+        listEl.innerHTML = q || teamId
+          ? '<div class="empty"><strong>No matching notes</strong><p>Try a different search or team filter.</p></div>'
+          : `<div class="empty">${icon('notes')}<strong>Start with a note</strong><p>Create a note of your own, or run the demo to see a shared note’s history.</p><button class="btn btn-ghost" id="demo-from-empty">${icon('play')} Run the demo</button></div>`;
+        listEl.querySelector('#demo-from-empty')?.addEventListener('click', openDemo);
         return;
       }
       listEl.innerHTML = rows
         .map(
           (n) => `
           <a class="card note-card" href="#/notes/${n.id}">
+            <span class="note-glyph">${icon('notes')}</span>
+            <div class="note-card-text">
             <div class="card-top">
               <span class="card-title">${esc(n.title)}</span>
               ${n.team_id
-                ? `<span class="badge badge-team">👥 ${esc(teamName(n.team_id) ?? '?')}</span>`
-                : '<span class="badge badge-personal">🔒 Personal</span>'}
+                ? `<span class="badge badge-team">${icon('teams')} ${esc(teamName(n.team_id) ?? '?')}</span>`
+                : `<span class="badge badge-personal">${icon('lock')} Personal</span>`}
             </div>
             <div class="card-excerpt">${esc(n.content || '—')}</div>
-            <div class="card-meta">Updated ${timeAgo(n.updated_at)} · created ${fmt(n.created_at)}</div>
+            <div class="card-meta">Updated ${timeAgo(n.updated_at)}</div>
+            </div>
+            <span class="note-arrow">${icon('arrow')}</span>
           </a>`,
         )
         .join('');
     } catch (e) {
-      listEl.innerHTML = `<div class="empty"><p class="error-text">${esc(apiErr(e))}</p></div>`;
+      if (id === request) {
+        count.textContent = '';
+        listEl.innerHTML = `<div class="empty"><p class="error-text">${esc(apiErr(e))}</p></div>`;
+      }
+    } finally {
+      if (id === request) listEl.removeAttribute('aria-busy');
     }
   };
 
@@ -336,67 +386,76 @@ async function viewNoteDetail(container: HTMLElement, id: string): Promise<void>
   const client = currentClient();
   const [history, teams] = await Promise.all([client.noteHistory(id), client.listTeams()]);
   const latest = history[history.length - 1];
+  if (!latest) throw new Error('No revisions found for this note.');
   const deleted = latest.event === 'deleted';
-
-  // Live view: fetch the current state, or fall back to the tombstone revision
-  // for deleted notes (that's the "back-pedaling" experience).
-  let note: Note;
-  if (deleted) {
-    note = {
-      id,
-      title: latest.title,
-      content: latest.content,
-      team_id: latest.team_id,
-      created_by: latest.created_by,
-      created_at: latest.created_at,
-      updated_at: latest.occurred_at,
-    };
-  } else {
-    note = await client.getNote(id);
-  }
+  // Keep the reading pane and timeline on the same snapshot, even during edits.
+  const note: Note = { ...latest, updated_at: latest.occurred_at };
   const team = note.team_id ? teams.find((t) => t.id === note.team_id) : undefined;
 
   container.innerHTML = `
     <div class="back"><a href="#/notes">← All notes</a></div>
     <div class="page-head">
       <div>
-        <h2>${esc(note.title)} ${deleted ? '<span class="ev-chip ev-deleted">Deleted</span>' : ''}</h2>
+        <h1>${esc(note.title)}</h1>
         <p class="muted">
-          ${team ? `Shared with <b>${esc(team.name)}</b>` : '<b>Personal note</b>'}
-          · created ${fmt(note.created_at)}
+          ${deleted ? '<span class="ev-chip ev-deleted">Deleted</span>' : ''}
+          ${team ? `Shared with <b>${esc(team.name)}</b>` : note.team_id ? 'Team note' : '<b>Personal note</b>'}
+          · Created ${fmt(note.created_at)}
         </p>
       </div>
       ${
         deleted
           ? ''
           : `<div class="row-gap">
-              <button id="edit-note" class="btn btn-ghost">Edit</button>
+              <button id="edit-note" class="btn btn-primary">${icon('edit')} Edit note</button>
               <button id="delete-note" class="btn btn-danger">Delete</button>
             </div>`
       }
     </div>
 
-    ${
-      deleted
-        ? `<section class="panel banner-deleted">
-             <h3>🗑 This note was deleted — but nothing was lost</h3>
-             <p>The delete appended a <b>“deleted”</b> revision instead of wiping the rows,
-             so the note disappeared from live views while its entire life stays
-             queryable. Below is every version it ever had.</p>
-           </section>`
-        : `<section class="panel">
-             <h3>Current state <span class="muted">— revision ${latest.revision}</span></h3>
-             <div class="note-body">${esc(note.content || '—')}</div>
-           </section>`
-    }
-
-    <section class="panel">
-      <h3>Revision history <span class="muted">— ${history.length} ${history.length === 1 ? 'event' : 'events'}, append-only, nothing ever lost</span></h3>
-      <ol class="timeline" id="timeline"></ol>
-    </section>`;
+    <div class="note-layout">
+      <div>
+        ${deleted ? '<div class="panel banner-deleted"><strong>This note is no longer in the live list.</strong><p>Its previous versions are still available in revision history.</p></div>' : ''}
+        <section class="panel reader" aria-label="Note snapshot">
+          <div class="reader-meta">
+            <span class="eyebrow" id="snapshot-label" aria-live="polite"></span>
+            <button id="latest-revision" class="btn btn-ghost btn-sm" hidden>Back to latest</button>
+          </div>
+          <h2 id="snapshot-title"></h2>
+          <div class="note-body" id="snapshot-body"></div>
+        </section>
+      </div>
+      <aside class="panel history-panel" aria-labelledby="history-heading">
+        <div class="history-heading"><h2 id="history-heading">${icon('history')} Revision history</h2><span class="badge">${history.length}</span></div>
+        <p class="muted">Select a revision to read its snapshot.</p>
+        <ol class="timeline" id="timeline"></ol>
+      </aside>
+    </div>`;
 
   const timeline = container.querySelector<HTMLElement>('#timeline')!;
-  timeline.innerHTML = [...history].reverse().map((rev) => timelineItem(rev)).join('');
+  const revisions = [...history].reverse();
+  timeline.innerHTML = revisions.map((rev, index) => timelineItem(rev, index === 0)).join('');
+  const revisionButtons = [...timeline.querySelectorAll<HTMLButtonElement>('button')];
+  const latestButton = container.querySelector<HTMLButtonElement>('#latest-revision')!;
+  function selectRevision(index: number): void {
+    const rev = revisions[index];
+    revisionButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+    container.querySelector('#snapshot-label')!.textContent = `${index ? 'Historical snapshot' : deleted ? 'Last saved snapshot' : 'Latest version'} · R${rev.revision}`;
+    container.querySelector('#snapshot-title')!.textContent = rev.title;
+    container.querySelector('#snapshot-body')!.textContent = rev.content || 'This note has no content.';
+    latestButton.hidden = index === 0;
+  }
+  revisionButtons.forEach((button, index) => button.addEventListener('click', () => {
+    selectRevision(index);
+    if (window.matchMedia('(max-width: 980px)').matches) {
+      container.querySelector('.reader')?.scrollIntoView({ block: 'start' });
+    }
+  }));
+  latestButton.addEventListener('click', () => {
+    selectRevision(0);
+    revisionButtons[0].focus();
+  });
+  selectRevision(0);
 
   const editBtn = container.querySelector('#edit-note');
   editBtn?.addEventListener('click', () =>
@@ -415,7 +474,7 @@ async function viewNoteDetail(container: HTMLElement, id: string): Promise<void>
   });
 }
 
-function timelineItem(rev: NoteRevision): string {
+function timelineItem(rev: NoteRevision, latest: boolean): string {
   const eventClass = { created: 'ev-created', updated: 'ev-updated', deleted: 'ev-deleted' }[rev.event];
   const eventLabel = { created: 'Created', updated: 'Updated', deleted: 'Deleted' }[rev.event];
   return `
@@ -424,15 +483,10 @@ function timelineItem(rev: NoteRevision): string {
         <span class="tl-dot ${eventClass}"></span>
         <span class="tl-line"></span>
       </div>
-      <div class="tl-content">
-        <div class="tl-head">
-          <span class="ev-chip ${eventClass}">${eventLabel}</span>
-          <span class="muted">Revision ${rev.revision}</span>
-          <span class="muted tl-time">${fmt(rev.occurred_at)} · ${timeAgo(rev.occurred_at)}</span>
-        </div>
-        <div class="tl-title">${esc(rev.title)}</div>
-        <div class="tl-body">${esc(rev.content || '—')}</div>
-      </div>
+      <button class="tl-content" type="button" aria-pressed="${latest}">
+        <span class="tl-head"><strong>Revision ${rev.revision}</strong><span class="ev-chip ${eventClass}">${eventLabel}</span></span>
+        <span class="tl-time">${fmt(rev.occurred_at)}${latest ? ' · Latest' : ''}</span>
+      </button>
     </li>`;
 }
 
@@ -445,9 +499,7 @@ function openNoteEditor(
   teams: Team[],
   onDone: () => void,
 ): void {
-  const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
-  overlay.innerHTML = `
+  const overlay = showDialog(`
     <div class="modal">
       <h3>${note ? 'Edit note' : 'New note'}</h3>
       <form id="note-form">
@@ -472,14 +524,10 @@ function openNoteEditor(
           <button type="submit" class="btn btn-primary">${note ? 'Save revision' : 'Create note'}</button>
         </div>
       </form>
-    </div>`;
-  document.body.appendChild(overlay);
+    </div>`, note ? 'Edit note' : 'New note');
 
   const form = overlay.querySelector<HTMLFormElement>('#note-form')!;
-  overlay.querySelector('#n-cancel')!.addEventListener('click', () => overlay.remove());
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) overlay.remove();
-  });
+  overlay.querySelector('#n-cancel')!.addEventListener('click', () => overlay.close());
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -494,7 +542,7 @@ function openNoteEditor(
         await currentClient().createNote(title, content, teamId);
         toast('Note created.', 'ok');
       }
-      overlay.remove();
+      overlay.close();
       onDone();
     } catch (err) {
       overlay.querySelector('#n-error')!.textContent = apiErr(err);
@@ -511,10 +559,11 @@ async function viewTeams(container: HTMLElement): Promise<void> {
   container.innerHTML = `
     <div class="page-head">
       <div>
-        <h2>Teams</h2>
+        <p class="eyebrow">Workspace / Sharing</p>
+        <h1>Teams</h1>
         <p class="muted">Notes shared with a team are visible and editable by every member.</p>
       </div>
-      <button id="new-team" class="btn btn-primary">+ New team</button>
+      <button id="new-team" class="btn btn-primary">${icon('plus')} New team</button>
     </div>
     <div class="card-list">
       ${
@@ -540,9 +589,7 @@ async function viewTeams(container: HTMLElement): Promise<void> {
 }
 
 function openTeamModal(): void {
-  const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
-  overlay.innerHTML = `
+  const overlay = showDialog(`
     <div class="modal">
       <h3>New team</h3>
       <form id="team-form">
@@ -558,22 +605,17 @@ function openTeamModal(): void {
           <button type="submit" class="btn btn-primary">Create team</button>
         </div>
       </form>
-    </div>`;
-  document.body.appendChild(overlay);
+    </div>`, 'New team');
   const form = overlay.querySelector<HTMLFormElement>('#team-form')!;
-  overlay.querySelector('#t-cancel')!.addEventListener('click', () => overlay.remove());
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) overlay.remove();
-  });
+  overlay.querySelector('#t-cancel')!.addEventListener('click', () => overlay.close());
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
       const name = overlay.querySelector<HTMLInputElement>('#t-name')!.value.trim();
       const desc = overlay.querySelector<HTMLInputElement>('#t-desc')!.value.trim();
       const team = await currentClient().createTeam(name, desc);
-      overlay.remove();
-      window.location.hash = `#/teams/${team.id}`;
-      void render();
+      overlay.close();
+      navigate(`#/teams/${team.id}`);
     } catch (err) {
       overlay.querySelector('#t-error')!.textContent = apiErr(err);
     }
@@ -589,7 +631,7 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
     <div class="back"><a href="#/teams">← All teams</a></div>
     <div class="page-head">
       <div>
-        <h2>${esc(team.name)}</h2>
+        <h1>${esc(team.name)}</h1>
         <p class="muted">${esc(team.description || 'No description')} · ${team.member_count} members</p>
       </div>
     </div>
@@ -681,24 +723,29 @@ async function viewTeamDetail(container: HTMLElement, id: string): Promise<void>
 // ---------------------------------------------------------------------------
 
 async function openDemo(): Promise<void> {
-  const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
-  overlay.innerHTML = `
+  const overlay = showDialog(`
     <div class="modal modal-wide">
-      <h3>▶ Running the demo scenario</h3>
+      <p class="eyebrow">Guided demo</p>
+      <h3>Follow a note through its history</h3>
       <p class="muted">
         Two demo users (Ada &amp; Grace) create a team and a shared note, edit it
-        back and forth, and delete a second note. Then you land on the
-        <b>audit trail</b> — something only the append-only store can show.
+        back and forth, and delete a second note. You can inspect the revisions
+        of both notes when the demo finishes.
       </p>
       <ol id="demo-steps" class="demo-steps"></ol>
       <div id="demo-error" class="form-error"></div>
       <div class="modal-actions">
         <button id="demo-close" class="btn btn-ghost" disabled>Close</button>
+        <button id="demo-deleted" class="btn btn-ghost" hidden>Deleted note</button>
+        <button id="demo-history" class="btn btn-primary" hidden>Open history ${icon('arrow')}</button>
       </div>
-    </div>`;
-  document.body.appendChild(overlay);
+    </div>`, 'Guided demo');
   const stepsEl = overlay.querySelector<HTMLElement>('#demo-steps')!;
+  const closeBtn = overlay.querySelector<HTMLButtonElement>('#demo-close')!;
+  overlay.addEventListener('cancel', (event) => {
+    if (closeBtn.disabled) event.preventDefault();
+  });
+  closeBtn.addEventListener('click', () => overlay.close());
 
   try {
     const result = await runDemo((p) => {
@@ -710,21 +757,20 @@ async function openDemo(): Promise<void> {
       }).join('');
     });
 
-    // Final: mark everything done, then navigate.
     stepsEl.innerHTML = Array.from({ length: 10 }, (_, i) => `<li class="demo-step done">✓ ${demoLabel(i)}</li>`).join('');
-    const closeBtn = overlay.querySelector<HTMLButtonElement>('#demo-close')!;
-    closeBtn.disabled = false;
-    closeBtn.addEventListener('click', () => {
-      overlay.remove();
-      window.location.hash = `#/notes/${result.noteId}`;
-      void render();
-    });
+    for (const [selector, id] of [['#demo-history', result.noteId], ['#demo-deleted', result.deletedNoteId]]) {
+      const button = overlay.querySelector<HTMLButtonElement>(selector)!;
+      button.hidden = false;
+      button.addEventListener('click', () => {
+        overlay.close();
+        navigate(`#/notes/${id}`);
+      });
+    }
+    overlay.querySelector<HTMLButtonElement>('#demo-history')!.focus();
   } catch (e) {
     overlay.querySelector<HTMLDivElement>('#demo-error')!.textContent = apiErr(e);
-    const closeBtn = overlay.querySelector<HTMLButtonElement>('#demo-close')!;
+  } finally {
     closeBtn.disabled = false;
-    closeBtn.textContent = 'Close';
-    closeBtn.addEventListener('click', () => overlay.remove(), { once: true });
   }
 }
 

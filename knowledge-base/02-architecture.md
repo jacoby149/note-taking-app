@@ -156,11 +156,12 @@ login is stored server-side, so there is no session store to scale.
 
 ## Scaling & operations
 
-- **Horizontal scale:** stateless app + a shared ClickHouse ⇒ add app replicas.
-  ClickHouse itself scales by adding nodes (it's a columnar MPP store); for the
-  small-team scale here a single server in a container is plenty.
-- **Append-only by design:** no row updates/deletes means no update contention,
-  no lost updates, and a durable, replayable log of every change. (See
+- **Horizontal scale:** API replicas can share ClickHouse, but adding API
+  replicas doesn't reduce the database work per request. See
+  [ClickHouse scalability](./06-clickhouse-scalability.md) for query plans and
+  what needs measuring.
+- **Append-only by design:** revisions are retained without rewriting old rows,
+  but append-only writes do not prevent concurrent version conflicts. (See
   [ADR-2](./04-decisions.md).)
 - **Schema:** `api/db/schema.sql` is executed idempotently at startup. Schema
   *evolution* needs a versioned DDL strategy — see
