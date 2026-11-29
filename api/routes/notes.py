@@ -58,10 +58,11 @@ def note_history(note_id: str, user: CurrentUser, db: DbClient):
 @router.put("/{note_id}", response_model=NoteOut)
 def update_note(note_id: str, body: NoteUpdate, user: CurrentUser, db: DbClient):
     """Append a new revision, starting from the latest or an explicit base.
-    Omitted fields come from the base. The note's team cannot change."""
+    Omitted fields come from the base. A merge records a second source.
+    The note's team cannot change."""
     return note_service.update_note(
         db, user=user, note_id=note_id, title=body.title, content=body.content,
-        base_revision=body.base_revision,
+        base_revision=body.base_revision, merge_revision=body.merge_revision,
     )
 
 
