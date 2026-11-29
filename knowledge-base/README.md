@@ -1,9 +1,70 @@
-# Knowledge Base
+# Port of Spain Notes — Knowledge Base
 
-This repo's brain — what the note-taking app is, how it works, where it's
-going. Per the AI Use Theory, this is the root of trust: everything else
-(logs, tests, changelog) checks against it. Keep it aligned with the code
-before trusting any of it.
+Welcome! This folder is the **shared brain** for the project — what the
+note-taking app is, how it works, and where it's going. Per the AI Use Theory,
+this is the **root of trust**: everything else (logs, tests, changelog) checks
+against it, so keep it aligned with the code before trusting any of it. If you
+(or a teammate, or a future you) pick this up cold, read this file first, then
+follow the numbered docs. One topic per doc, structured Why / How / What — see
+[`ai-pack/knowledge-theories/`](../ai-pack/knowledge-theories/README.md) for how
+docs are organized, and
+[`ai-pack/ai-use-theory/`](../ai-pack/ai-use-theory/README.md) for the working
+method (orient → generate → compare → repair).
 
-Built up as the app grows. One topic per doc — see `ai-pack/knowledge-theories/`
-for how to structure them (Why / How / What).
+**Port of Spain Notes** is a backend for a note-taking service aimed at **small
+teams who need a place to capture, organize, and share notes**. This repo
+contains only the **REST API** (FastAPI) and the infrastructure to run it
+(Docker Compose + ClickHouse).
+
+The data layer is **append-only ClickHouse**: every edit and deletion is a new
+row in the note's revision log, so the full history of every note — including
+deleted ones — is always available (the audit trail).
+
+## What this service does
+
+- **Users** can sign up and sign in.
+- Users can **create teams** and add other users by email.
+- Users can create **notes** and save them either **personally** or **shared
+  with a team**.
+- Notes shared with a team are visible and editable by every member of that
+  team.
+- Users can **see the full history of any note** (every revision, including the
+  deletion event) — `GET /notes/{id}/history`.
+
+## Reading order
+
+| Doc | What it answers |
+| --- | --- |
+| [01-requirements.md](./01-requirements.md) | *What* do we build and *why*? Scope, user stories, and non-goals. |
+| [02-architecture.md](./02-architecture.md) | *How* is it built? System design, data model, and request flow. |
+| [03-api-spec.md](./03-api-spec.md) | *What are the exact endpoints*? Paths, methods, auth, request/response shapes. |
+| [04-decisions.md](./04-decisions.md) | *Why did we make the choices we made*? Our architecture decision records (ADRs). |
+| [../CHANGELOG.md](../CHANGELOG.md) | *What changed, and when?* The record of notable changes (orientation signal). |
+
+## Quick pointers to the code
+
+The app is organized as **routes → services → models**:
+
+| Concern | Where it lives |
+| --- | --- |
+| App entry point (top level) | `main.py` |
+| Configuration | `config.py` |
+| ClickHouse client + query/insert helpers | `database.py` |
+| Append-only schema (DDL) | `db/schema.sql` |
+| Domain errors (mapped to HTTP in `main.py`) | `errors.py` |
+| Domain models (dataclasses) — one file per entity | `models/` (`user`, `team`, `team_member`, `note`) |
+| Pydantic request/response schemas | `schemas/` (`auth`, `teams`, `notes`) |
+| Business logic (rules, queries, permission checks) | `services/` (`auth`, `teams`, `notes`) |
+| API route handlers (thin) | `routes/` (`auth`, `teams`, `notes`) |
+| Tests | `tests/` |
+
+## Running it locally
+
+```bash
+cp .env.example .env          # then edit secrets if you like
+docker compose up --build     # starts ClickHouse + the API
+# API is served at http://localhost:8000  (Swagger UI at /docs)
+```
+
+See the root [README.md](../README.md) for the full developer experience and a
+curl-based API walkthrough.

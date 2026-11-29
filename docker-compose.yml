@@ -1,0 +1,39 @@
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: notes
+      CLICKHOUSE_PASSWORD: notes
+      CLICKHOUSE_DB: notes
+    ports:
+      - "8123:8123"   # HTTP interface (used by the API and tests)
+      - "9000:9000"   # native interface (handy for the clickhouse CLI)
+    volumes:
+      - chdata:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_USER: notes
+      CLICKHOUSE_PASSWORD: notes
+      CLICKHOUSE_DATABASE: notes
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me-in-production}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-1440}
+      DEBUG: ${DEBUG:-false}
+    ports:
+      - "8000:8000"
+
+volumes:
+  chdata:

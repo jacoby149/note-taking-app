@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Project (Port of Spain Notes) ---
+# Local SQLite databases (no-Docker dev runs / throwaway smoke tests)
+*.db
+*.db-journal
+# Alembic (when added)
+alembic/versions/__pycache__/
