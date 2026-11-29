@@ -23,9 +23,6 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   and linked images. The editor shows formatting as you type and includes a
   formatting toolbar instead of a preview toggle; external images
   load on request.
-- **Compare notes** — read two notes as one document, with source-labeled
-  alternatives you can keep or remove inline. Edit the draft and save it as
-  a new personal note without changing the originals.
 - **Tiles view in Your notes** — switch from the list to a responsive grid of
   notebook-style previews. Search and team filters stay in place when switching,
   and the browser remembers the selected layout.
@@ -52,6 +49,8 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   the behavior (suite is now 39 tests).
 
 ### Changed
+- Removed the Library’s **Compare notes** action. Diffs are available only
+  within a note’s revision history.
 - Creating a note, editing its latest or older revision, and finishing a
   comparison draft now use the central document editor instead of a dialog.
 - New notes put **Share with** below the body, beside the create action.
