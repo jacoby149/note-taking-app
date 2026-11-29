@@ -1,4 +1,4 @@
--- Port of Spain Notes — ClickHouse schema (append-only, event-sourced).
+-- Nothing Notes — ClickHouse schema (append-only, event-sourced).
 --
 -- The whole design: we NEVER update or delete rows. Every change is a new row:
 --   * notes        — a revision log. ReplacingMergeTree(revision) means the

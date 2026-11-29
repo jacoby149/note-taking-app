@@ -18,7 +18,7 @@ from routes import api_router
 
 __version__ = "0.1.0"
 
-logger = logging.getLogger("port_of_spain")
+logger = logging.getLogger("nothing_notes")
 
 
 def _wait_for_db(tries: int = 15, delay: float = 1.0) -> None:
@@ -52,7 +52,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=__version__,
-    description="REST API for a team note-taking service.",
+    description="Nothing Notes — git for notes: an append-only, team note-taking API where every edit and deletion stays in the revision log.",
     lifespan=lifespan,
 )
 

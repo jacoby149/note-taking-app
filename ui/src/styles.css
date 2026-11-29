@@ -1,21 +1,22 @@
-/* Port of Spain Notes — demo UI styles */
+/* Nothing Notes — demo UI styles.
+   Palette taken from the brand logo: cream paper, charcoal ink, indigo merge path. */
 
 :root {
-  --bg: #f5f6fa;
+  --bg: #f5f2e9;
   --card: #ffffff;
-  --border: #e4e7ec;
-  --text: #1c2333;
-  --muted: #68707f;
-  --accent: #4f46e5;
-  --accent-soft: #eef0ff;
-  --green: #16a34a;
-  --green-soft: #e8f7ee;
-  --blue: #2563eb;
-  --blue-soft: #e8f0fe;
-  --red: #dc2626;
-  --red-soft: #fdecec;
+  --border: #e4dfd2;
+  --text: #2b2e33;
+  --muted: #74766c;
+  --accent: #5a6bdf;
+  --accent-soft: #e9ecfb;
+  --green: #2f855a;
+  --green-soft: #e6f2ea;
+  --blue: #5a6bdf;
+  --blue-soft: #e9ecfb;
+  --red: #bf3f35;
+  --red-soft: #f7e8e6;
   --radius: 12px;
-  --shadow: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow: 0 1px 3px rgba(43, 46, 51, 0.08), 0 1px 2px rgba(43, 46, 51, 0.04);
 }
 
 * {
@@ -388,19 +389,33 @@ textarea {
 }
 
 .auth-card {
-  background: var(--card);
+  /* Paper card: matches the logo's cream canvas so the lockup blends in. */
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: var(--shadow);
-  padding: 36px 34px;
+  padding: 34px 34px 30px;
   width: 100%;
-  max-width: 400px;
+  max-width: 420px;
   text-align: center;
 }
 
-.auth-logo {
-  font-size: 40px;
-  margin-bottom: 8px;
+.auth-logo-img {
+  height: 64px;
+  width: auto;
+  margin-bottom: 14px;
+}
+
+.tagline {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--accent);
+  margin: 0 0 4px;
+}
+
+.auth-sub {
+  font-size: 13.5px;
+  margin: 0 0 4px;
 }
 
 .auth-card form {
@@ -441,6 +456,12 @@ textarea {
   align-items: center;
   justify-content: center;
   color: var(--muted);
+}
+
+.boot-logo {
+  height: 56px;
+  width: auto;
+  margin-bottom: 12px;
 }
 
 /* ----------------------------------------------------------------------- */

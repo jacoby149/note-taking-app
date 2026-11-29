@@ -1,4 +1,4 @@
-# Port of Spain Notes — API image
+# Nothing Notes — API image
 # Dependencies are installed with uv (fast, reproducible) into a virtualenv.
 FROM python:3.12-slim
 

@@ -1,4 +1,4 @@
-# Runtime dependencies for the Port of Spain Notes API.
+# Runtime dependencies for the Nothing Notes API.
 fastapi>=0.115,<1.0
 uvicorn[standard]>=0.30,<1.0
 pydantic>=2.7,<3.0

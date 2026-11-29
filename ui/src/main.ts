@@ -114,9 +114,9 @@ function renderAuth(app: HTMLElement): void {
   app.innerHTML = `
     <div class="auth-wrap">
       <div class="auth-card">
-        <div class="auth-logo">📓</div>
-        <h1>Port of Spain Notes</h1>
-        <p class="muted">Capture, share, and keep the whole history of your team's notes.</p>
+        <img src="/logo.png" alt="Nothing Notes" class="auth-logo-img" />
+        <p class="tagline">Git for notes. When edits collide, bring them together.</p>
+        <p class="muted auth-sub">Capture, share, and keep the whole history of your team's notes — even the deleted ones.</p>
         <div class="auth-tabs">
           <button id="tab-login" class="auth-tab active" type="button">Sign in</button>
           <button id="tab-register" class="auth-tab" type="button">Create account</button>
@@ -192,7 +192,7 @@ function renderShell(app: HTMLElement, route: Route): void {
   app.innerHTML = `
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand">📓 <b>Port of Spain Notes</b></div>
+        <div class="brand"><b>Nothing Notes</b></div>
         <nav class="tabs">
           <a href="#/notes" class="${route.name.startsWith('note') ? 'active' : ''}">Notes</a>
           <a href="#/teams" class="${route.name.startsWith('team') ? 'active' : ''}">Teams</a>
@@ -547,7 +547,7 @@ function openTeamModal(): void {
       <h3>New team</h3>
       <form id="team-form">
         <label>Name
-          <input id="t-name" type="text" required maxlength="255" placeholder="Port of Spain Squad" />
+          <input id="t-name" type="text" required maxlength="255" placeholder="e.g. Demo Crew" />
         </label>
         <label>Description
           <input id="t-desc" type="text" maxlength="2000" placeholder="What's this team for?" />

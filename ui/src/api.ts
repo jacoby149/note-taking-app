@@ -1,5 +1,5 @@
 /**
- * Typed API client for the Port of Spain Notes backend.
+ * Typed API client for the Nothing Notes backend.
  *
  * All paths are relative (`/api/v1/...`): in Docker, nginx proxies them to the
  * FastAPI service, and in dev the Vite proxy does — so the browser only ever
