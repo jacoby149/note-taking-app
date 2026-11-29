@@ -82,9 +82,9 @@ That is the difference between a strong specification and a strong system.
   code is secure. That's still the (bounded, evidenced) claim the method makes.
   The gate just makes sure the claim was *made properly*.
 
-## The implementation (web10)
+## The implementation (one concrete build)
 
-The method is portable; web10's concrete enforcement is:
+The method is portable; one concrete enforcement is:
 
 - **The gate** — [`scripts/security-gate.sh`](../../../scripts/security-gate.sh).
   On any PR that touches a trust boundary (the crown-jewel paths, listed at the top

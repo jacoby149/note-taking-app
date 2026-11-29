@@ -5,9 +5,9 @@
 The scan (at every level) checks each unit against this list. Two sources,
 combined:
 
-1. **The invariants** — the system's stated security guarantees (for web10,
-   I1–I6 in `knowledge-base/web10-v3/security/overview.md`). A finding is "the
-   code does not do what the invariant says it should."
+1. **The invariants** — the system's stated security guarantees (this
+   project's I1–I6, defined in the security KB — see "The invariants" below). A
+   finding is "the code does not do what the invariant says it should."
 2. **The signatures** — the patterns that show up in a *web application*: a
    Python/FastAPI + ClickHouse backend, a TypeScript/React + WebRTC frontend, and
    a user-facing query engine.
@@ -34,7 +34,7 @@ ask that if the list is organized by class.
 ### 1. Access control (I1, I2, I3, I5) — the crown jewels
 
 - **Unsigned decode used for an auth decision** — a JWT/base64 decode that skips
-  signature verification, then feeds an authorization check. *(web10 B-3:
+  signature verification, then feeds an authorization check. *(e.g. B-3:
   `decode_token(..., private_key=False)`.)*
 - **Trusting the token's own claims** — an auth decision that reads `issuer` /
   `provider` / `role` from the payload instead of verifying it. *(I1.)*
@@ -71,13 +71,13 @@ ask that if the list is organized by class.
 ### 3. Boundaries & transport (I5)
 
 - **`postMessage` with no origin check** — accepting a token or command from any
-  `e.origin`. *(web10 S-1: `authListen` accepted a token with no origin gate.)*
+  `e.origin`. *(e.g. S-1: `authListen` accepted a token with no origin gate.)*
 - **Token in a URL** — a credential in a query string (logged by proxies, in
   history, in referrers) instead of a header/body.
 - **Cookie flag gaps** — a session cookie missing `Secure` / `SameSite` where the
-  transport warrants it. *(web10 S-5.)*
+  transport warrants it. *(e.g. S-5.)*
 - **CORS load-bearing assumption unpinned** — `allow_origins=["*"]` defended only
-  by "the token is in the body" with no test pinning that assumption. *(web10 B-5.)*
+  by "the token is in the body" with no test pinning that assumption. *(e.g. B-5.)*
 - **SSRF** — a node that fetches a user-influenced URL (imports, the YouTube
   importer, link previews, federation) can be pointed at internal services or the
   cloud metadata endpoint (`169.254.169.254`). Check every outbound fetch for a
@@ -128,19 +128,19 @@ bad practice you fix when you find it never stacks into a bigger problem.** (If 
 let them accumulate, a few *can* compound into an exploit path none had alone; the
 fix is simply not to let them accumulate.)
 
-**Weighted for an open-source project** (web10 is public — the code is already
+**Weighted for an open-source project** (the code is already
 readable by everyone, so the priorities shift):
 
 - **Secret in public source — HIGH.** A key, token, password, or signing secret as
   a literal / module default instead of env-injected. In a *closed* project this is
   a leak to an attacker who breaks in; in an **open-source** project it is a leak to
-  *everyone, immediately*. This is the #1 hygiene finding here. *(web10 B-2: the
+  *everyone, immediately*. This is the #1 hygiene finding here. *(e.g. B-2: the
   JWT signing key + Stripe/Twilio/ClickHouse creds sat in `settings.py` source.)*
 - **Secret in a build artifact** — a key/credential baked into a bundle, image, or
   published package (not just source — the *shipped* artifact). Same world-leak
   logic as above.
 - **Secret in a log line** — a token, credential, or sensitive body field written to
-  a log. *(web10 B-4: `middleware.py` logged full request/response bodies.)*
+  a log. *(e.g. B-4: `middleware.py` logged full request/response bodies.)*
 - **Weak / default / hardcoded credentials** — a default password, a `password`/
   `password123` in a fixture that ships, a shared test cred that leaked into prod
   config.
@@ -152,7 +152,7 @@ readable by everyone, so the priorities shift):
   it needs to be (world-readable secret, public bucket, exposed admin port).
 - **Debug / verbose / stack-trace in prod — LOW here.** In a *closed* project this
   leaks internals; in an **open-source** project the code is public anyway, so it is
-  mostly a nuisance, not a leak. *(Deprioritized for web10 — check it, don't fret
+  mostly a nuisance, not a leak. *(Deprioritized here — check it, don't fret
   over it.)*
 
 **Close condition:** most of these have a trivial "exploit" (the secret *is* the
@@ -166,7 +166,8 @@ and cleaned at L1.
 
 The XSS question in this stack is not "is there unsanitized render?" — it is a
 single, checkable claim: **does *every* render path route through the one locked
-sanitizer?** For web10 that is `rehype-sanitize` (the D85 render choke). The scan
+sanitizer?** For a React/remark stack that is `rehype-sanitize` (the render
+choke). The scan
 enumerates every place user content reaches the DOM and asserts it goes through
 the choke. A render path that bypasses it is a finding. This is an **L3/L4**
 claim (you need the whole render surface to verify "every path"), not an L1 line.
@@ -181,7 +182,7 @@ dedicated gauntlet (see `knowledge-base/security/scans/late-stage/` — the
 query-engine gauntlet). If a scan is unsure whether the query engine is safe, the
 answer is "run the gauntlet," not "it's probably fine."
 
-## The invariants (web10, I1–I6)
+## The invariants (I1–I6)
 
 | Invariant | The check the scanner runs |
 |---|---|

@@ -15,7 +15,7 @@ loop: L1 → L2 → L3 → L4, each to 100% before the next. **This** diagram is
 is the same at every level; only the zoom changes.
 
 **The input is a service / library / module** (plus the last run's state). The
-theory hardens a service at a time; a multi-service project (web10) is the
+theory hardens a service at a time; a multi-service project is the
 *sequence* of its services, run **sequentially, backend-first** (API → SDK → auth
 UI → social UI → marketing UI). **You can stop at any level** — the state is saved
 in the security record + learnings, so you resume the next run. That is the X-time/Y-money
@@ -91,7 +91,7 @@ then SDK, authenticator, social, marketing UI — see
 ## The cost (a quick win, not a program)
 
 The security-critical core is small enough to scope by file, and the read-only scan
-**parallelizes for free** — that is the whole point of the design. For web10: the
+**parallelizes for free** — that is the whole point of the design. For example: the
 ~13k-LOC security-critical core (`clickhouse.py`, `safe_query.py`, `auth.py`,
 `middleware.py`, `main.py`, `settings.py`, the endpoints, the SDK) split across
 **~40 parallel read-only scanners**, each doing L1+L2 on a few files and PRing

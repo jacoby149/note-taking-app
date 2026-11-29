@@ -20,9 +20,9 @@ For each major piece of the system, answer:
 2. **Why this way?** — Why this approach, not another? What made this the right call?
 3. **What value does it add?** — Revenue, trust, reach, control, speed — what does it actually deliver?
 
-### Example: Why web10?
+### Example: Why the platform?
 
-Legacy social media takes your audience, your data, your revenue share. Creators are tenants. web10 exists so creators own their distribution. The technical consequence: self-hostable nodes, portable data, creator-controlled terms.
+Legacy social media takes your audience, your data, your revenue share. Creators are tenants. The platform exists so creators own their distribution. The technical consequence: self-hostable nodes, portable data, creator-controlled terms.
 
 ### Example: Why contracts?
 
@@ -32,7 +32,7 @@ Without contracts, there's no enforceable agreement between a creator and a cons
 
 A node that no one finds is a blog from 2003. The business problem: reach without surrendering control. The technical consequence: public posts index, cross-node search, schema registry for interoperability.
 
-### Example: Why web10 marketing?
+### Example: Why the marketing site?
 
 The product is invisible until someone understands it. The business problem: acquisition. The technical consequence: marketing-ui for the landing page, marketing-api for the exporter pipeline, docs for developers.
 

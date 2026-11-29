@@ -8,7 +8,7 @@ phase, and it is the part that makes the theory a *method* instead of a *procedu
 **You do not start by scanning. You start by reading what is already known, and
 letting it tell you where to look and what you might be missing.**
 
-The security KB — the **learnings** record (for web10,
+The security KB — the **learnings** record (e.g.
 `knowledge-base/security/learnings.md`) — is the root of trust for security
 *knowledge*: the invariants as they've evolved, every finding→fix as a dated
 learning, the known gaps, and the "considered and declined" list. (The **security record**

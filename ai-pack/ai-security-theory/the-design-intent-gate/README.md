@@ -31,8 +31,8 @@ about the creator platform, the 100% delivery promise, the PWA, the
 readable-node model, or the telemetry line. A change can satisfy every
 invariant and still break the product. This gate is the missing second lens.
 
-It is also the answer to **"we are doing different, not standard."** web10
-deliberately violates conventional security norms (node-readable by design, no
+It is also the answer to **"we are doing different, not standard."** This
+project deliberately violates conventional security norms (node-readable by design, no
 default e2e, token in the body, no HttpOnly, heavy telemetry). A scanner or
 reviewer trained on conventional standards will flag those as vulns. The gate
 forces the distinction to be made *explicitly, in writing, per PR*: is this a
@@ -69,7 +69,7 @@ Not "what does it do now" — *what was it for?* Read the KB before answering:
 - `knowledge-base/strategy/decisions.md` — the D-numbers that bound the area.
 - `knowledge-base/security/learnings.md` — the considered-and-declined list
   (what we decided *not* to do) and the invariants as they've evolved.
-- The feature's own KB doc (e.g. `web10-v3/social/…`, `web10-v3/auth/…`).
+- The feature's own KB doc (e.g. `knowledge-base/social/…`, `knowledge-base/auth/…`).
 
 The answer is 2–4 sentences: the user-facing or app-facing behavior this code
 exists to provide. If the answer requires inventing intent that isn't in the KB,
@@ -124,7 +124,7 @@ The inverse of question 3: even when there is no by-design conflict, name the
 conventional standard the change deviates from (if any) and state the intent.
 Two valid answers:
 
-- **"Intentional — this is how web10 works."** Cite the KB (a D-number, a
+- **"Intentional — this is how the project works."** Cite the KB (a D-number, a
   thesis line, a learnings entry). The deviation is recorded; a future scanner
   reading the learnings won't re-raise it.
 - **"Not covered — needs a decision."** The KB is silent on this deviation.

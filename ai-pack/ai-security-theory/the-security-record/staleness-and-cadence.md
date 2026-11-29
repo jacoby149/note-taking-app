@@ -52,8 +52,8 @@ true rather than aspirational:
 - It is the **graph** — each cycle, the security record shows the surface more covered than
   the last. The cadence is what turns the security record from a snapshot into a trend line.
 
-The cadence is a scheduled task (a CI job, a calendar lane, a `web10web10!`
-ritual item). It produces scan PRs like any other scan — read-only, security record-only,
+The cadence is a scheduled task (a CI job, a calendar lane, a recurring ritual
+item). It produces scan PRs like any other scan — read-only, security record-only,
 parallel.
 
 ## The ratchet: coverage only goes up

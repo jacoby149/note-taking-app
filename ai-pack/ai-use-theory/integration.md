@@ -55,7 +55,7 @@ theory in sessions that don't use it.
 | `AGENTS.md` | every agent, every session | yes | Has the "Debugging: log everything" section — the natural home for debugging rules. |
 | `CLAUDE.md` | redirect to AGENTS.md | — | Now a redirect; all content moved to AGENTS.md. |
 | `ai-pack/AGENTS.md` | agents writing KB docs | yes (for KB work) | "Pick a knowledge theory" list (Why/How/What). The AI Use Theory is a *methodology*, not a writing framework — weak fit here. |
-| Code words (`web10web10!`, `unbrick!`, `imma rant`) | strong model, operator-triggered | no (opt-in) | Rituals live in `knowledge-base/strategy/AGENTS-RITUALS.md`. Qwens don't run these. |
+| Code words (the operator's ritual commands) | strong model, operator-triggered | no (opt-in) | Rituals live in the per-repo rituals doc. Weak models don't run these. |
 | A new code word (e.g. `debug!`) | strong model, operator-triggered | no (opt-in) | Would be a deliberate deep-debug ritual. |
 | Kickoff-block spec (in `AGENTS-RITUALS.md`) | each Qwen workspace at start | per-workspace | The self-contained block handed to each parallel workspace. |
 | Tooling / script | on invocation | no | A concrete checklist or prompt template, not just prose. |
@@ -129,7 +129,7 @@ follow the four-phase flow when debugging; build the pyramid for new work."*
 
 - **Pro:** every parallel workspace gets it via its kickoff; no `AGENTS.md`
   bloat; catches workspaces that would otherwise start blind.
-- **Con:** only covers workspaces started via the `web10web10!` kickoff flow;
+- **Con:** only covers workspaces started via the operator's kickoff flow;
   doesn't cover ad-hoc debugging in an already-running session.
 - **Makes sense when:** layered on top of Option 1 to close the new-workspace gap.
 

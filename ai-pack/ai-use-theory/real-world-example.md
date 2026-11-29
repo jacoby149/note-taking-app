@@ -9,12 +9,12 @@ together, the tests going red, triaging the reds, finding a real bug in the
 local logs, discovering the *environment* itself regressed, fixing the
 environment, and the suite going green — locally first, then in CI.
 
-The session: making the web10 consent popup stop being glitchy.
+The session: making the app's consent popup stop being glitchy.
 
 ## The problem: a popup that was buggy for two weeks
 
 Before the change, there was a real, user-facing problem. When an app wants to
-use your web10 data, it opens a small popup (the "authenticator") that asks for
+use your data, it opens a small popup (the "authenticator") that asks for
 your permission. For two straight weeks, that popup was glitchy:
 
 - It **re-asked on every visit.** You approved once, but the next time you
@@ -66,7 +66,7 @@ The fix (recorded as decision D42 in `decisions.md`) attacked the root cause:
 
 The result: a return visit is the popup flashing and closing, the notes
 loading, done. Zero taps. And because the consent popup is the shared seam
-*every* web10 app drives, fixing the root cause makes every web10 app less
+*every* app on the platform drives, fixing the root cause makes every app less
 buggy down the road — not just the notes demo.
 
 ## The target moves: why the tests will go red
@@ -80,7 +80,7 @@ and the discipline is to treat it as such, not to chase it as a mystery.
 ## Phase 1 — Orient: the KB and the code move together
 
 The pyramid says the KB is the root of trust, so the KB moves first (or in
-lockstep): the consent doc (`web10-v3/auth/consent.md`) is rewritten to describe
+lockstep): the consent doc (`knowledge-base/auth/consent.md`) is rewritten to describe
 the new flow — the zero-tap auto-complete, the lazy group permission, the
 identity check. The code follows: the consent view gets the auto-complete, the
 interface's "go to app" self-closes, the SDK passes who-it's-acting-for and a
@@ -200,5 +200,5 @@ the theory fills — and this is the session where they got filled by practice,
 not by a rewrite.
 
 And the payoff is broader than one demo: the consent popup is the shared seam
-every web10 app drives. Fixing its root cause — one popup, one job, lazy group
-— makes every web10 app less buggy down the road.
+every app on the platform drives. Fixing its root cause — one popup, one job,
+lazy group — makes every app less buggy down the road.

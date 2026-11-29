@@ -52,7 +52,7 @@ project. Same discipline, four zooms.
 
 ## The criticality gradient (the order within the ladder)
 
-A project has **multiple things to secure** — for web10: the **API** (backend),
+A project has **multiple things to secure** — for example: the **API** (backend),
 the **SDK**, the **authenticator**, the **social app**, the **marketing UI**, the
 **RTC** service. They are **not equal**. The gradient runs **backend → frontend**,
 and the reason is precise, not vibes:
@@ -69,7 +69,7 @@ and the reason is precise, not vibes:
 
 So the ladder is run **backend-first**: the crown jewels (the API, the trust root)
 get the deepest, earliest coverage. The gradient is a property of the *services*,
-so it lives in the per-repo state (web10's order: API > SDK > authenticator >
+so it lives in the per-repo state (a typical order: API > SDK > authenticator >
 social > marketing UI, + RTC); the *principle* is portable — **trust-root first,
 human-in-the-loop surfaces last, ranked by how much human negligence an exploit
 requires.**

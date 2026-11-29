@@ -34,3 +34,8 @@ it's going) lives in [`knowledge-base/`](../knowledge-base/).
 [AGENTS.md](./AGENTS.md) is the doc-writing workflow: pick a knowledge theory,
 a writing style, write, then pick an editing style if a pass is
 needed.
+
+---
+
+*Origin: this cartridge comes from the [web10](https://github.com/jacoby149/web10)
+project — it is portable and travels to any repo.*

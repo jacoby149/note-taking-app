@@ -4,7 +4,7 @@ Where does everything live? What code does what? Where is it deployed? The what 
 
 ## The Problem
 
-A new developer joins. They see a tree of directories. `api/`, `ui/`, `marketing/marketing-ui/`, `marketing/marketing-api/`, `marketing/web10-social/`, `sdk/`, `mobile/`, `e2e/`, `knowledge-base/`, `ai-pack/`. They don't know which one to open. They grep for a function and find it in three places. They ask "where does the auth code live?" and get different answers depending on who they ask.
+A new developer joins. They see a tree of directories. `api/`, `ui/`, `marketing/marketing-ui/`, `marketing/marketing-api/`, `marketing/social/`, `sdk/`, `mobile/`, `e2e/`, `knowledge-base/`, `ai-pack/`. They don't know which one to open. They grep for a function and find it in three places. They ask "where does the auth code live?" and get different answers depending on who they ask.
 
 Without a map, every new person spends their first week figuring out structure instead of shipping work.
 
@@ -24,11 +24,11 @@ Every top-level directory gets one line. What it is. What it does.
 | `ui/` | Auth UI — login, signup, consent, token handoff (Vite + React) |
 | `marketing/marketing-ui/` | Marketing site — landing page, docs, app store, exporter (Vite + React) |
 | `marketing/marketing-api/` | Marketing API — ZIP import pipeline, analytics, feedback endpoint (FastAPI) |
-| `marketing/web10-social/` | Social app — posts, feed, DMs, profile, composer (Vite + React) |
+| `marketing/social/` | Social app — posts, feed, DMs, profile, composer (Vite + React) |
 | `sdk/` | Client SDK — typed API client for building apps on the platform |
 | `e2e/` | E2E tests — Playwright harness against the full stack |
 | `ai-pack/` | This — the AI method: knowledge theories, writing styles, editing styles, the AI Use Theory (the portable cartridge) |
-| `knowledge-base/` | The web10 brain — implementation map, strategy, changelogs, security audit |
+| `knowledge-base/` | The project brain — implementation map, strategy, changelogs, security audit |
 | `ubuntu-deployment/` | Deployment — compose files, runbooks, ops procedures |
 
 ### 2. The Deploy Map
@@ -37,12 +37,12 @@ Where does each piece run? What URL does it serve?
 
 | Service | Dev URL | Prod URL |
 |---------|---------|----------|
-| API | `api.dev.web10.app` | `api.web10.app` |
-| Auth UI | `auth.dev.web10.app` | `auth.web10.app` |
-| Social | `social.dev.web10.app` | `social.web10.app` |
-| Marketing | `dev.web10.app` | `web10.app` |
+| API | `api.dev.example.com` | `api.example.com` |
+| Auth UI | `auth.dev.example.com` | `auth.example.com` |
+| Social | `social.dev.example.com` | `social.example.com` |
+| Marketing | `dev.example.com` | `example.com` |
 | Marketing API | (behind marketing) | (behind marketing) |
-| RTC | `rtc.dev.web10.app` | `rtc.web10.app` |
+| RTC | `rtc.dev.example.com` | `rtc.example.com` |
 
 ### 3. The Ownership Map
 
@@ -60,8 +60,8 @@ Where does data live? What's the shape?
 
 - Primary store: MongoDB (or FerretDB in dev) — users, apps, posts, terms, tokens, metering events
 - Media: Minio (S3-compatible) — videos, images, presigned URLs
-- Discovery index: `web10.discovery_posts` collection — public post index for cross-node search
-- Schema registry: `web10.schemas` collection — content type definitions
+- Discovery index: the `discovery_posts` collection — public post index for cross-node search
+- Schema registry: the `schemas` collection — content type definitions
 
 ## When to Write a What
 
