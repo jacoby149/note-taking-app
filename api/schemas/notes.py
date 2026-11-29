@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class NoteCreate(BaseModel):
+    """The first version of a note, personal unless a team is chosen."""
+
     title: str = Field(min_length=1, max_length=255)
     content: str = Field(default="")
     # Optional: omit / null for a personal note; set to share with that team.
@@ -13,6 +15,8 @@ class NoteCreate(BaseModel):
 
 
 class NoteUpdate(BaseModel):
+    """An edit that can start from an older version or record a second merge source."""
+
     title: str | None = Field(default=None, min_length=1, max_length=255)
     content: str | None = Field(default=None)
     base_revision: int | None = Field(default=None, ge=1, le=2**63 - 1)

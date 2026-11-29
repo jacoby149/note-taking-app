@@ -42,6 +42,7 @@ def _wait_for_db(tries: int = 15, delay: float = 1.0) -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    """Prepare the database before the app starts handling requests."""
     # Startup: make sure we can reach the DB, then ensure tables exist.
     _wait_for_db()
     init_db()

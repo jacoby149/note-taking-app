@@ -21,6 +21,7 @@ _MATCHES_SEARCH = f"hasAllTokens({_NOTE_WORDS}, {_QUERY_WORDS})"
 
 
 def _as_utc(value: datetime) -> datetime:
+    """Make the stored time explicitly UTC so it doesn't shift when saved again."""
     # These columns are UTC, but the driver can return naive UTC datetimes.
     # Reinserting a naive one would interpret it in the API host's timezone.
     return (
@@ -31,6 +32,7 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def _revision_from_row(row: dict) -> NoteRevision:
+    """Convert a stored snapshot to a note revision the service can use."""
     return NoteRevision(
         id=row["note_id"],
         revision=row["revision"],
@@ -68,6 +70,7 @@ def _find_latest_revision(db: DbClient, note_id: str) -> NoteRevision | None:
 
 
 def _next_revision_number(db: DbClient, note_id: str) -> int:
+    """Use the highest saved revision to number the next snapshot."""
     return query_one(
         db,
         "SELECT coalesce(max(revision), 0) + 1 AS next_revision FROM notes WHERE note_id = %(note_id)s",
@@ -91,6 +94,7 @@ def _append_revision(
     base_revision: int | None = None,
     merge_revision: int | None = None,
 ) -> NoteRevision:
+    """Save a new version without changing any older versions."""
     insert_row(
         db,
         "notes",
@@ -126,6 +130,7 @@ def _append_revision(
 
 
 def _require_active_team_membership(db: DbClient, *, user_id: str, team_id: str) -> None:
+    """Require a live team and a caller who currently belongs to it."""
     # A missing team is a 404; an active team the user hasn't joined is a 403.
     get_active_team(db, team_id)
     if not is_team_member(db, user_id=user_id, team_id=team_id):
@@ -252,6 +257,7 @@ def update_note(
         validate_image_references(content, note_id)
 
     def require_saved_revision(revision_number: int, source_label: str) -> NoteRevision:
+        """Load an edit source only if it is an existing, non-deletion snapshot."""
         if revision_number == current_revision.revision:
             return current_revision
         row = query_one(

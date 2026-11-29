@@ -10,6 +10,7 @@ from models.user import User
 
 
 def get_active_team(db: DbClient, team_id: str) -> Team:
+    """Load a team that exists and hasn't been deleted."""
     row = query_one(
         db,
         """
@@ -42,6 +43,7 @@ def _latest_membership_event(db: DbClient, *, user_id: str, team_id: str) -> dic
 
 
 def is_team_member(db: DbClient, *, user_id: str, team_id: str) -> bool:
+    """Check whether the user still belongs to a team that is active."""
     membership_event = _latest_membership_event(db, user_id=user_id, team_id=team_id)
     return membership_event is not None and membership_event["event"] == MEMBER_JOINED
 
@@ -49,7 +51,7 @@ def is_team_member(db: DbClient, *, user_id: str, team_id: str) -> bool:
 def _find_role_assignment(
     db: DbClient, *, team_id: str, user_id: str, membership_sequence: int
 ) -> dict | None:
-    # A role belongs to one join. Leaving and rejoining does not restore it.
+    """Look up a role for this join only, so rejoining can't restore an old role."""
     return query_one(
         db,
         """
@@ -63,6 +65,7 @@ def _find_role_assignment(
 
 
 def _require_membership_manager(db: DbClient, *, team: Team, actor: User) -> None:
+    """Allow only the owner or a current admin to add or remove members."""
     if team.owner_id == actor.id:
         return
     membership_event = _latest_membership_event(db, user_id=actor.id, team_id=team.id)
@@ -76,7 +79,7 @@ def _require_membership_manager(db: DbClient, *, team: Team, actor: User) -> Non
 
 
 def _next_membership_sequence(db: DbClient, *, team_id: str, user_id: str) -> int:
-    # Count from the last event, even if it was a leave.
+    """Number the next membership event after the last join or leave."""
     return query_one(
         db,
         """
@@ -136,10 +139,10 @@ def create_team(db: DbClient, *, owner: User, name: str, description: str) -> Te
 
 
 def delete_team(db: DbClient, *, actor: User, team_id: str) -> None:
+    """Let the owner close access to a team without erasing its note history."""
     team = get_active_team(db, team_id)
     if team.owner_id != actor.id:
         raise PermissionDeniedError("Only the team owner can delete the team")
-    # This hides the team without erasing its notes or their history.
     insert_row(db, "deleted_teams", {"team_id": team_id, "deleted_at": utcnow()})
 
 
@@ -257,6 +260,7 @@ def add_member(db: DbClient, *, actor: User, team_id: str, email: str) -> TeamMe
 
 
 def update_member_role(db: DbClient, *, actor: User, team_id: str, user_id: str, role: str) -> None:
+    """Let the owner change a current member's role without changing ownership."""
     team = get_active_team(db, team_id)
     if team.owner_id != actor.id:
         raise PermissionDeniedError("Only the team owner can change roles")

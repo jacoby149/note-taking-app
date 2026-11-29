@@ -2,6 +2,7 @@
 
 
 def test_create_team_makes_creator_owner(client, auth_headers_factory):
+    """The creator owns the new team and counts as its first member."""
     h = auth_headers_factory(email="owner@example.com")
     r = client.post("/api/v1/teams", json={"name": "Work", "description": "d"}, headers=h)
     assert r.status_code == 201
@@ -13,16 +14,19 @@ def test_create_team_makes_creator_owner(client, auth_headers_factory):
 
 
 def test_create_team_requires_auth(client):
+    """Anonymous callers cannot create a team."""
     assert client.post("/api/v1/teams", json={"name": "X"}).status_code == 401
 
 
 def test_duplicate_team_name_for_same_owner_409(client, auth_headers_factory):
+    """An owner cannot create two active teams with the same name."""
     h = auth_headers_factory()
     assert client.post("/api/v1/teams", json={"name": "Work"}, headers=h).status_code == 201
     assert client.post("/api/v1/teams", json={"name": "Work"}, headers=h).status_code == 409
 
 
 def test_list_teams_returns_only_yours(client, auth_headers_factory):
+    """List only teams the signed-in user belongs to."""
     a = auth_headers_factory(email="a@example.com")
     b = auth_headers_factory(email="b@example.com")
     client.post("/api/v1/teams", json={"name": "A-Team"}, headers=a)
@@ -34,6 +38,7 @@ def test_list_teams_returns_only_yours(client, auth_headers_factory):
 
 
 def test_team_detail_includes_members(client, auth_headers_factory):
+    """Team details include the roster, starting with the owner."""
     h = auth_headers_factory(email="owner@example.com")
     team = client.post("/api/v1/teams", json={"name": "T"}, headers=h).json()
     r = client.get(f"/api/v1/teams/{team['id']}", headers=h)
@@ -43,6 +48,7 @@ def test_team_detail_includes_members(client, auth_headers_factory):
 
 
 def test_non_member_cannot_view_team(client, auth_headers_factory):
+    """Knowing the team ID doesn't give an outsider access to its roster."""
     h = auth_headers_factory(email="owner@example.com")
     team = client.post("/api/v1/teams", json={"name": "T"}, headers=h).json()
     stranger = auth_headers_factory(email="stranger@example.com")
@@ -50,6 +56,7 @@ def test_non_member_cannot_view_team(client, auth_headers_factory):
 
 
 def test_non_owner_cannot_add_member(client, auth_headers_factory):
+    """An outsider cannot join a team by calling its add-member route."""
     owner = auth_headers_factory(email="owner@example.com")
     team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()
     other = auth_headers_factory(email="other@example.com")
@@ -60,6 +67,7 @@ def test_non_owner_cannot_add_member(client, auth_headers_factory):
 
 
 def test_owner_adds_member(client, auth_headers_factory):
+    """An owner can add an existing account as a regular member."""
     owner = auth_headers_factory(email="owner@example.com")
     team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()
     auth_headers_factory(email="teammate@example.com")  # target must exist
@@ -73,6 +81,7 @@ def test_owner_adds_member(client, auth_headers_factory):
 
 
 def test_add_unknown_member_404(client, auth_headers_factory):
+    """Adding a member requires an account with that email to already exist."""
     owner = auth_headers_factory(email="owner@example.com")
     team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()
     r = client.post(
@@ -82,6 +91,7 @@ def test_add_unknown_member_404(client, auth_headers_factory):
 
 
 def test_add_member_twice_409(client, auth_headers_factory):
+    """Adding an existing member again returns a conflict."""
     owner = auth_headers_factory(email="owner@example.com")
     team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()
     auth_headers_factory(email="teammate@example.com")
@@ -91,6 +101,7 @@ def test_add_member_twice_409(client, auth_headers_factory):
 
 
 def test_cannot_remove_owner(client, auth_headers_factory):
+    """Even a team owner cannot remove themselves through the member route."""
     owner = auth_headers_factory(email="owner@example.com")
     team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()
     owner_id = client.get("/api/v1/auth/me", headers=owner).json()["id"]
@@ -99,6 +110,7 @@ def test_cannot_remove_owner(client, auth_headers_factory):
 
 
 def test_owner_removes_member(client, auth_headers_factory):
+    """A removed member should disappear from the roster immediately."""
     owner = auth_headers_factory(email="owner@example.com")
     team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()
     mate = auth_headers_factory(email="mate@example.com")
@@ -113,6 +125,7 @@ def test_owner_removes_member(client, auth_headers_factory):
 
 
 def test_team_roles_control_member_management(client, auth_headers_factory):
+    """Check owner and admin powers, including that old roles don't survive rejoining."""
     owner = auth_headers_factory(email="owner@example.com")
     admin = auth_headers_factory(email="admin@example.com")
     peer = auth_headers_factory(email="peer@example.com")
@@ -155,6 +168,7 @@ def test_team_roles_control_member_management(client, auth_headers_factory):
 
 
 def test_team_deletion_revokes_access_without_purging_notes(client, auth_headers_factory, _ch):
+    """A deleted team blocks access to its notes but keeps the stored revisions."""
     owner = auth_headers_factory(email="owner@example.com")
     admin = auth_headers_factory(email="admin@example.com")
     member = auth_headers_factory(email="member@example.com")
@@ -199,6 +213,7 @@ def test_team_deletion_revokes_access_without_purging_notes(client, auth_headers
 
 
 def test_removed_author_loses_access_to_their_team_notes(client, auth_headers_factory):
+    """Writing a team note doesn't grant access after leaving that team."""
     owner = auth_headers_factory(email="owner@example.com")
     member = auth_headers_factory(email="member@example.com")
     team = client.post("/api/v1/teams", json={"name": "T"}, headers=owner).json()

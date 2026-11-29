@@ -11,6 +11,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Collect runtime settings from the environment and the local .env file."""
+
     model_config = SettingsConfigDict(env_file=".env", env_prefix="", extra="ignore")
 
     # --- App -----------------------------------------------------------------
@@ -44,6 +46,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """Load settings once so the whole app uses the same configuration."""
     return Settings()
 
 

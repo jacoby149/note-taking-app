@@ -26,6 +26,7 @@ logger = logging.getLogger("nothing_notes.images")
 
 @lru_cache
 def _storage_client() -> Minio:
+    """Reuse one object-store client, or report that storage isn't configured."""
     if not (settings.minio_endpoint and settings.minio_access_key and settings.minio_secret_key):
         raise ServiceUnavailableError("Note image storage is not configured")
     return Minio(
@@ -40,16 +41,19 @@ def _storage_client() -> Minio:
 
 
 def _storage_error(operation: str, exc: Exception) -> ServiceUnavailableError:
+    """Log enough to diagnose a storage failure without exposing private data."""
     # No signed URLs, credentials, image bytes, or object references in logs.
     logger.warning("Note image storage %s failed (%s)", operation, type(exc).__name__)
     return ServiceUnavailableError("Note image storage is temporarily unavailable")
 
 
 def _object_key(note_id: str, image_id: str) -> str:
+    """Build the storage path that keeps an image under its own note."""
     return f"notes/{note_id}/{image_id}"
 
 
 def _sanitize_image(uploaded_bytes: bytes) -> tuple[bytes, str]:
+    """Check image limits and re-encode the pixels without private metadata."""
     if len(uploaded_bytes) > MAX_BYTES:
         raise PayloadTooLargeError("Images must be at most 8 MiB")
     try:
@@ -74,6 +78,7 @@ def _sanitize_image(uploaded_bytes: bytes) -> tuple[bytes, str]:
 
 
 def store_image(note_id: str, uploaded_bytes: bytes) -> tuple[str, str]:
+    """Save a cleaned image and return the reference the note can keep."""
     image_bytes, media_type = _sanitize_image(uploaded_bytes)
     client = _storage_client()
     bucket = settings.minio_bucket
@@ -99,6 +104,7 @@ def store_image(note_id: str, uploaded_bytes: bytes) -> tuple[str, str]:
 
 
 def require_image(note_id: str, image_id: str) -> None:
+    """Check that the image exists under this note without downloading it."""
     try:
         _storage_client().stat_object(settings.minio_bucket, _object_key(note_id, image_id))
     except S3Error as exc:
@@ -110,6 +116,7 @@ def require_image(note_id: str, image_id: str) -> None:
 
 
 def load_image(note_id: str, image_id: str) -> tuple[bytes, str]:
+    """Read the stored image and its media type, enforcing the byte limit."""
     try:
         response = _storage_client().get_object(
             settings.minio_bucket, _object_key(note_id, image_id)
@@ -135,6 +142,7 @@ def load_image(note_id: str, image_id: str) -> tuple[bytes, str]:
 
 
 def validate_image_references(content: str, note_id: str | None) -> None:
+    """Make sure each uploaded image in the text belongs to this note and still exists."""
     # Check Markdown images, not lookalike text in prose or code blocks.
     image_ids: set[str] = set()
     for block in _MARKDOWN.parse(content):

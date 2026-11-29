@@ -15,6 +15,7 @@ router = APIRouter(prefix="/teams", tags=["teams"])
 
 
 def _member_response(membership: TeamMembership) -> MemberOut:
+    """Expose the member's profile and role without the internal membership event."""
     return MemberOut(
         id=membership.user_id,
         email=membership.email,

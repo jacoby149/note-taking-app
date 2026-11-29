@@ -42,6 +42,7 @@ async def upload_image(
 def image_url(
     note_id: UUID, image_id: UUID, response: Response, user: CurrentUser, db: DbClient
 ) -> dict[str, str | int]:
+    """Give this viewer a short-lived URL for a private note image."""
     expires_at, signature = note_images.issue_image_url_signature(
         db, user=user, note_id=str(note_id), image_id=str(image_id)
     )
@@ -59,6 +60,7 @@ def image_content(
     expires: int = Query(ge=0),
     signature: str = Query(pattern=r"^[0-9a-f]{64}$"),
 ) -> Response:
+    """Serve image bytes only if the link and the viewer's access are still valid."""
     image_bytes, media_type = note_images.read_image(
         db,
         user=user,

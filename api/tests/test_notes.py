@@ -7,6 +7,7 @@ from services import notes as note_service
 
 
 def _register(client, email, full_name="User"):
+    """Register a note user and return their Bearer headers."""
     response = client.post(
         "/api/v1/auth/register",
         json={"email": email, "password": "password123", "full_name": full_name},
@@ -16,6 +17,7 @@ def _register(client, email, full_name="User"):
 
 
 def _make_team(client, owner_headers, name="T"):
+    """Create a team as the owner supplied by the test."""
     return client.post("/api/v1/teams", json={"name": name}, headers=owner_headers).json()
 
 
@@ -23,6 +25,7 @@ def _make_team(client, owner_headers, name="T"):
 
 
 def test_create_personal_note(client):
+    """A note is private by default when no team is chosen."""
     author_headers = _register(client, "a@b.com")
     response = client.post(
         "/api/v1/notes", json={"title": "Mine", "content": "only me"}, headers=author_headers
@@ -32,10 +35,12 @@ def test_create_personal_note(client):
 
 
 def test_create_note_requires_auth(client):
+    """An anonymous request cannot save a note."""
     assert client.post("/api/v1/notes", json={"title": "X"}).status_code == 401
 
 
 def test_create_team_note_requires_membership(client):
+    """An outsider cannot post a new note to someone else's team."""
     owner_headers = _register(client, "a@b.com")
     team = _make_team(client, owner_headers)
     outsider_headers = _register(client, "b@b.com")
@@ -48,6 +53,7 @@ def test_create_team_note_requires_membership(client):
 
 
 def test_create_team_note_unknown_team_404(client):
+    """An unknown team ID returns not found instead of saving the note."""
     author_headers = _register(client, "a@b.com")
     response = client.post(
         "/api/v1/notes",
@@ -61,6 +67,7 @@ def test_create_team_note_unknown_team_404(client):
 
 
 def test_team_note_visible_to_member(client):
+    """Joining a team lets a member read a note saved by another member."""
     owner_headers = _register(client, "a@b.com")
     team = _make_team(client, owner_headers)
     member_headers = _register(client, "b@b.com")
@@ -80,6 +87,7 @@ def test_team_note_visible_to_member(client):
 
 
 def test_personal_note_hidden_from_others(client):
+    """Knowing a personal note's ID doesn't let another user read it."""
     author_headers = _register(client, "a@b.com")
     outsider_headers = _register(client, "b@b.com")
     note = client.post(
@@ -89,6 +97,7 @@ def test_personal_note_hidden_from_others(client):
 
 
 def test_get_missing_note_404(client):
+    """Reading an ID with no saved revisions returns not found."""
     reader_headers = _register(client, "a@b.com")
     assert client.get("/api/v1/notes/99999", headers=reader_headers).status_code == 404
 
@@ -97,6 +106,7 @@ def test_get_missing_note_404(client):
 
 
 def test_list_notes_personal_and_team(client):
+    """An unfiltered list includes both personal notes and accessible team notes."""
     owner_headers = _register(client, "a@b.com")
     client.post("/api/v1/notes", json={"title": "P1", "content": "p"}, headers=owner_headers)
     team = _make_team(client, owner_headers)
@@ -111,6 +121,7 @@ def test_list_notes_personal_and_team(client):
 
 
 def test_list_notes_excludes_other_people_teams(client):
+    """A team note must not show up in a list requested by an outsider."""
     outsider_headers = _register(client, "a@b.com")
     owner_headers = _register(client, "b@b.com")
     team = _make_team(client, owner_headers)
@@ -123,6 +134,7 @@ def test_list_notes_excludes_other_people_teams(client):
 
 
 def test_list_notes_filter_by_team(client):
+    """Choosing one team filters out notes from other teams the user can see."""
     owner_headers = _register(client, "a@b.com")
     selected_team = _make_team(client, owner_headers, name="T1")
     other_team = _make_team(client, owner_headers, name="T2")
@@ -145,6 +157,7 @@ def test_list_notes_filter_by_team(client):
 
 
 def test_list_notes_search_matches_all_whole_words_across_title_and_content(client):
+    """Search combines title and body and matches whole words regardless of case."""
     author_headers = _register(client, "a@b.com")
     for title, content in (
         ("Sprint planning", "Review—CAFÉ menu"),
@@ -169,6 +182,7 @@ def test_list_notes_search_matches_all_whole_words_across_title_and_content(clie
 
 
 def test_list_notes_search_checks_latest_revision_and_tombstone(client):
+    """An old match must not bring a changed or deleted note back into results."""
     author_headers = _register(client, "a@b.com")
     note = client.post(
         "/api/v1/notes", json={"title": "Old", "content": "planning"}, headers=author_headers
@@ -188,6 +202,7 @@ def test_list_notes_search_checks_latest_revision_and_tombstone(client):
 
 
 def test_list_notes_search_respects_team_filter_and_membership(client):
+    """Search follows the same team access rules as note listing, even after removal."""
     owner_headers = _register(client, "a@b.com")
     member_headers = _register(client, "b@b.com")
     team_id = _make_team(client, owner_headers)["id"]
@@ -212,6 +227,7 @@ def test_list_notes_search_respects_team_filter_and_membership(client):
 
 
 def test_list_notes_search_uses_text_index_and_finds_existing_notes(client, _ch, monkeypatch):
+    """Find notes on both sides of the index upgrade and prove the API used the index."""
     author_headers = _register(client, "a@b.com")
     _ch.command("ALTER TABLE notes DROP INDEX notes_text_idx")
     assert (
@@ -232,6 +248,7 @@ def test_list_notes_search_uses_text_index_and_finds_existing_notes(client, _ch,
     marker = uuid4().hex
 
     def query_with_marker(db, sql, parameters):
+        """Tag the API query so the test can find its counters in the server log."""
         result = db.query(sql, parameters=parameters, settings={"log_comment": marker})
         return [dict(zip(result.column_names, row)) for row in result.result_rows]
 
@@ -249,6 +266,7 @@ def test_list_notes_search_uses_text_index_and_finds_existing_notes(client, _ch,
 
 
 def test_list_notes_filter_by_team_requires_membership(client):
+    """An explicit team filter must not let an outsider list private team notes."""
     owner_headers = _register(client, "a@b.com")
     outsider_headers = _register(client, "b@b.com")
     team = _make_team(client, owner_headers)
@@ -262,6 +280,7 @@ def test_list_notes_filter_by_team_requires_membership(client):
 
 
 def test_update_note(client):
+    """Editing only the title should keep the note's existing body."""
     author_headers = _register(client, "a@b.com")
     note = client.post(
         "/api/v1/notes", json={"title": "Old", "content": "c"}, headers=author_headers
@@ -275,6 +294,7 @@ def test_update_note(client):
 
 
 def test_team_member_can_update_team_note(client):
+    """Team membership allows edits even when someone else created the note."""
     owner_headers = _register(client, "a@b.com")
     team = _make_team(client, owner_headers)
     member_headers = _register(client, "b@b.com")
@@ -294,6 +314,7 @@ def test_team_member_can_update_team_note(client):
 
 
 def test_cannot_update_note_you_cannot_access(client):
+    """An outsider cannot overwrite another user's private note."""
     author_headers = _register(client, "a@b.com")
     outsider_headers = _register(client, "b@b.com")
     note = client.post(
@@ -306,6 +327,7 @@ def test_cannot_update_note_you_cannot_access(client):
 
 
 def test_delete_note(client):
+    """A successful delete makes the note unavailable through its live URL."""
     author_headers = _register(client, "a@b.com")
     note = client.post(
         "/api/v1/notes", json={"title": "D", "content": "c"}, headers=author_headers
@@ -316,6 +338,7 @@ def test_delete_note(client):
 
 
 def test_team_revision_history_records_editor_and_selected_base(client):
+    """Keep editor credit and the chosen starting version in protected history."""
     author = _register(client, "a@b.com", "Alice Author")
     editor = _register(client, "b@b.com", "Ben Editor")
     outsider = _register(client, "c@b.com", "Outside Reader")
@@ -375,6 +398,7 @@ def test_team_revision_history_records_editor_and_selected_base(client):
 
 
 def test_merge_records_both_historical_sources_without_changing_snapshots(client):
+    """Reject invalid merge sources and save a valid merge as a new snapshot."""
     author = _register(client, "a@b.com")
     note = client.post(
         "/api/v1/notes", json={"title": "First", "content": "A"}, headers=author
@@ -404,6 +428,7 @@ def test_merge_records_both_historical_sources_without_changing_snapshots(client
 
 
 def test_legacy_history_does_not_guess_update_actor_or_base(client, _ch):
+    """Leave missing editor and source information unknown on old revisions."""
     author = _register(client, "a@b.com", "Alice Author")
     note = client.post("/api/v1/notes", json={"title": "First"}, headers=author).json()
     _ch.command(

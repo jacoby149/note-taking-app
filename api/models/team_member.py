@@ -18,6 +18,8 @@ ROLE_MEMBER = "member"
 
 @dataclass
 class TeamMembership:
+    """Show who belongs to a team and what role they have there."""
+
     team_id: str
     user_id: str
     role: str  # ROLE_OWNER | ROLE_ADMIN | ROLE_MEMBER

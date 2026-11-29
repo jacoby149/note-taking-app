@@ -49,6 +49,7 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   the behavior (suite is now 39 tests).
 
 ### Changed
+- Added short docstrings throughout the backend, including models and tests.
 - Documented the Compose stack, authentication, soft deletion, ClickHouse note
   search, backend regressions, and a proposed S3 deployment using AWS workload roles.
 - Clarified backend names and comments around note search, revision history,

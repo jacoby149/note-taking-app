@@ -13,6 +13,7 @@ class AppError(Exception):
     status_code: int = 500
 
     def __init__(self, detail: str, *, headers: dict[str, str] | None = None):
+        """Keep the message and any headers the API should send to the caller."""
         super().__init__(detail)
         self.detail = detail
         self.headers = headers
@@ -30,6 +31,7 @@ class AuthenticationError(AppError):
     status_code = 401
 
     def __init__(self, detail: str = "Could not validate credentials"):
+        """Tell the caller that this endpoint expects a Bearer token."""
         super().__init__(detail, headers={"WWW-Authenticate": "Bearer"})
 
 
@@ -52,8 +54,12 @@ class ConflictError(AppError):
 
 
 class PayloadTooLargeError(AppError):
+    """The request body is larger than the API allows (413)."""
+
     status_code = 413
 
 
 class ServiceUnavailableError(AppError):
+    """A service the API needs is unavailable (503)."""
+
     status_code = 503
