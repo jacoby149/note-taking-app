@@ -1,14 +1,39 @@
-# Port of Spain Notes
+# Nothing Notes
 
-A **REST API** for a note-taking service built for **small teams who need a place
-to capture, organize, and share notes**. Built with **FastAPI** and an
-**append-only ClickHouse** data model — every edit and deletion is a row in the
-note's revision log, so the full history of every note (even deleted ones) is
-always available. Runs anywhere with **Docker Compose**.
+<img src="./knowledge-base/business-case/nothing-notes-logo.png" alt="Nothing Notes logo: two editing paths merge into one note" width="420">
 
-> 📚 **New here?** Read the
-> [knowledge base](./knowledge-base/README.md) first — it has the requirements,
-> architecture, full API spec, and our decision records (ADRs).
+**Git for notes. When edits collide, bring them together.**
+
+Nothing Notes is built for small teams whose decisions get scattered across
+chat threads, shared docs, and personal scratchpads. Give the team one place
+for the notes that matter, and keep private thoughts private.
+
+## Why Nothing Notes?
+
+Say Ada and Grace open the same launch plan. Ada adds a staging check while
+Grace changes the launch date. Both changes belong in the plan. But if they
+both rewrite the launch date, the app shouldn't quietly decide which one wins.
+
+That's where history earns its keep. The original note gives the team a common
+starting point. Compare each person's changes against it, combine the edits
+that don't overlap, and ask the team to decide only where they disagree. Save
+the result as a new version so the team can see how it got there.
+
+**History isn't the pitch. Getting your work back is.** You shouldn't have to
+dig through chat to reconstruct a decision or keep a second copy before editing
+a shared note.
+
+**Available today:** A REST API for private and team notes, search, and revision
+history, including looking up a deleted note's history by ID. Run it locally
+with [Docker Compose](#quick-start-docker).
+
+**Planned:** A TypeScript app with side-by-side comparisons and guided conflict
+resolution. Safe concurrent saves and restoring deleted notes still need
+backend work.
+
+[Read the business case](./knowledge-base/business-case/README.md) ·
+[View the deck (PDF)](./knowledge-base/business-case/deck/ui-plan.pdf) ·
+[Explore the knowledge base](./knowledge-base/README.md)
 
 ---
 

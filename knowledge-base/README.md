@@ -39,6 +39,7 @@ deleted ones — is always available (the audit trail).
 | [02-architecture.md](./02-architecture.md) | *How* is it built? System design, data model, and request flow. |
 | [03-api-spec.md](./03-api-spec.md) | *What are the exact endpoints*? Paths, methods, auth, request/response shapes. |
 | [04-decisions.md](./04-decisions.md) | *Why did we make the choices we made*? Our architecture decision records (ADRs). |
+| [business-case/README.md](./business-case/README.md) | *Who is this for, and why do they stay?* The business case and the "git for notes" positioning. |
 | [../CHANGELOG.md](../CHANGELOG.md) | *What changed, and when?* The record of notable changes (orientation signal). |
 
 ## Quick pointers to the code
