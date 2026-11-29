@@ -71,6 +71,10 @@ export interface NoteRevision {
   created_by: string;
   created_at: string;
   occurred_at: string;
+  created_by_name: string | null;
+  actor_id: string | null;
+  actor_name: string | null;
+  base_revision: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -190,7 +194,7 @@ export class ApiClient {
     return this.request<Note>('GET', `/notes/${id}`);
   }
 
-  async updateNote(id: string, patch: { title?: string; content?: string }) {
+  async updateNote(id: string, patch: { title?: string; content?: string; base_revision?: number }) {
     return this.request<Note>('PUT', `/notes/${id}`, patch);
   }
 

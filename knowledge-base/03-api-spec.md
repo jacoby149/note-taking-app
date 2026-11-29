@@ -194,17 +194,29 @@ for deleted notes too** (live views 404, but the history is the point).
   "team_id": "7b1e9c3a-…",
   "created_by": "3f2c1a4e-…",
   "created_at": "2026-11-29T00:00:00Z",
-  "occurred_at": "2026-11-29T01:30:00Z"
+  "occurred_at": "2026-11-29T01:30:00Z",
+  "created_by_name": "Alice Author",
+  "actor_id": "4a5b6c7d-…",
+  "actor_name": "Ben Editor",
+  "base_revision": 1
 }
 ```
 
+`created_by` is the original note author; `actor_id` is the user who made that
+revision. Only authorized note readers see the names, including names of former
+members who contributed to the note. Legacy edits and deletions may have no
+recorded actor. `base_revision` is `null` for creations, deletions, and legacy
+edits without a recorded base.
+
 ### `PUT /api/v1/notes/{note_id}` 🔒 — update a note
 
-**Body** — any subset of `{ "title": ..., "content": ... }`. Appends a new
-revision (the previous one stays in the history). `team_id` cannot be changed
-after creation (moving a note between contexts is a bigger decision).
+**Body** — any subset of `{ "title": ..., "content": ..., "base_revision": ... }`.
+The base defaults to the latest revision. Omitted title and content fields
+come from the base. The update appends a new latest revision without changing
+any previous snapshots or the note's team.
 **Response `200`** — the updated `NoteOut`.
-**Errors:** `404` · `403`.
+**Errors:** `400` base revision not found on this note · `403` no access ·
+`404` note missing or deleted · `422` invalid request body.
 
 ### `DELETE /api/v1/notes/{note_id}` 🔒 — delete a note
 

@@ -11,6 +11,7 @@ const paths = {
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   branch: '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10m12-9v1a5 5 0 0 1-5 5H6"/>',
   edit: '<path d="m15 5 4 4m-13 5L17 3l4 4-11 11-5 1z"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   code: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-13-2 14"/>',
   presentation: '<path d="M3 3h18M12 16v5m-4 0 4-3 4 3"/><rect x="4" y="3" width="16" height="13" rx="2"/><path d="m8 12 3-3 2 2 3-3"/>',
   external: '<path d="M13 5h6v6m0-6-9 9m7-1v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5"/>',

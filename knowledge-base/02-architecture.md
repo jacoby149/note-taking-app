@@ -95,7 +95,9 @@ revision log for notes (full DDL in [`api/db/schema.sql`](../api/db/schema.sql))
 - **`notes`** (plain `MergeTree`, `ORDER BY (note_id, revision)`) — the
   **note revision log**: `note_id`, `revision` (1 on create, +1 per change),
   `event` (`created`|`updated`|`deleted`), `title`, `content`, `team_id`
-  (`''` = personal), `created_by`, `created_at` (immutable), `occurred_at`.
+   (`''` = personal), `created_by`, `created_at` (immutable), `occurred_at`,
+   `actor_id` (the member who made the revision), and `base_revision` (the
+   snapshot an edit used, which need not be the immediately preceding revision).
   Deliberately **not** `ReplacingMergeTree`: ReplacingMergeTree's background
   merges *physically drop* superseded revisions, which would eat the audit
   trail. A plain log keeps every row, forever; "current state" is a query, not

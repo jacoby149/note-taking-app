@@ -27,6 +27,10 @@ class NoteRevision:
     created_by: str
     created_at: datetime  # immutable — when the note first existed
     occurred_at: datetime  # when this revision happened
+    actor_id: str | None = None
+    base_revision: int | None = None
+    created_by_name: str | None = None  # resolved for authorized history reads
+    actor_name: str | None = None
 
     @property
     def updated_at(self) -> datetime:
