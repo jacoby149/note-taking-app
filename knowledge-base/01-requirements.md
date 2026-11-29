@@ -45,10 +45,11 @@ To keep this assessment focused, we explicitly do **not** build:
 
 - **Real-time collaboration / live editing** (CRDTs, websockets). Notes are
   read-modify-write, like a classic API.
-- **Rich text / file attachments.** Notes are stored as plain text (title + body).
+- **File uploads and a rich-text editor.** The body is stored as text. The web
+  reader renders Markdown, Mermaid, and linked images without storing those images.
 - **Fine-grained permissions per note** (e.g., per-note read-only). Sharing is
   all-or-nothing at the *team* level.
-- **A frontend.** This is backend-only; the API is the deliverable.
+- **A production frontend.** The web UI is a demo for the API.
 - **Email verification, password reset, MFA.** Auth is JWT-based and minimal.
 
 ## Functional requirements

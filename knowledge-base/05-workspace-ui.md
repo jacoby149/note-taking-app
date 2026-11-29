@@ -21,6 +21,24 @@ The Library lives at `/notes` and stores the current team (`team_id`), search
 (`q`), and team sort (`sort=team`) in the URL so the view survives a refresh and
 can be shared with another person who already has access.
 
+In **Your notes**, switch between **List** and **Tiles**. Tiles lay out notes
+like notebook pages, with a longer preview that preserves line breaks. Both
+layouts show the same notes and use the same search and team filter. The browser
+remembers the selected layout.
+
+Use **Compare notes** to pick two different notes. Read the draft as formatted
+Markdown, with alternatives tucked behind **Review change** controls. Expand a
+passage to keep or remove each version independently. The collapsed passage
+reflects those choices. **Make draft** opens the result as editable text.
+**Save as new note** creates a personal note; it never updates either source.
+
+The note reader and editor preview render Markdown headings, lists, quotes,
+tables, code and links. Use a fenced `mermaid` block for a diagram. Broken
+diagrams still show their source. Standard `![description](https://…)` images
+are loaded only when the reader clicks to load them, and no referrer is sent to
+the host. Use those Markdown images instead of embedding an image inside a
+diagram. Photo uploads and private media storage are not implemented.
+
 On a team's page, owners and admins see the member controls. Only the owner
 sees **Make admin**, **Make member**, and **Delete team**. Deleting a team
 blocks access to its notes and history without permanently erasing revisions.

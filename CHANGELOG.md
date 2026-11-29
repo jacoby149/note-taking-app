@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the Nothing Notes API are recorded in this file.
+All notable changes to Nothing Notes are recorded in this file.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This file is one
 of the repo's orientation signals (knowledge base ↔ code ↔ changelog, per the AI
@@ -13,6 +13,15 @@ Use Theory in [`ai-pack/`](ai-pack/README.md)) — keep it aligned with the code
   and shows the active team as a chip you can clear.
   **View team notes** on a team's page opens `/notes` with that team selected.
   The URL preserves the team, search, and sort when shared or refreshed.
+- Note bodies and revision snapshots render Markdown, fenced Mermaid diagrams,
+  and linked images. The editor includes a Markdown preview; external images
+  load on request.
+- **Compare notes** — read two notes as one document, with source-labeled
+  alternatives you can keep or remove inline. Edit the draft and save it as
+  a new personal note without changing the originals.
+- **Tiles view in Your notes** — switch from the list to a responsive grid of
+  notebook-style previews. Search and team filters stay in place when switching,
+  and the browser remembers the selected layout.
 - Team owners can delete their team and promote or demote teammates. Admins
   can add regular members or remove anyone except the owner. Delete team
   hides the team and revokes note/history access without erasing revisions.
